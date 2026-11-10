@@ -118,7 +118,7 @@ pub fn ly_shm_read(chan: usize, offset: usize, buf: &mut [u8], caller_tid: u32, 
 }
 
 /// Detach from a shm channel.
-pub fn ly_shm_detach(chan: usize, caller_tid: u32) -> Result<(), &'static str> {
+pub fn ly_shm_detach(chan: usize, _caller_tid: u32) -> Result<(), &'static str> {
     unsafe {
         if chan >= MAX_CHANNELS_B || !CHANS_B[chan].created {
             return Err("bad chan");

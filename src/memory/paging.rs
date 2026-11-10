@@ -66,8 +66,32 @@ fn next_level(entry: &mut u64, create: bool) -> Option<&'static mut PageTable> {
     Some(tbl)
 }
 
+/// 页表全局锁：boot PML4 及中间表由多 CPU 并发映射（map_page/map_page_as 共享 alloc_frame
+/// 与 P4/P3/P2/P1 中间表写入），无锁会撕裂页表导致随机页错误（代码区/IDT 被踩）。
+/// 锁不递归（map_page 内 alloc_frame 走 PHYS_LOCK，不同锁、无反向依赖）。
+static PAGE_LOCK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+fn lock_page() {
+    use core::sync::atomic::Ordering;
+    while PAGE_LOCK.swap(true, Ordering::Acquire) {
+        unsafe { core::arch::asm!("pause", options(nomem, nostack, preserves_flags)) };
+    }
+}
+
+fn unlock_page() {
+    use core::sync::atomic::Ordering;
+    PAGE_LOCK.store(false, Ordering::Release);
+}
+
 /// Map a single 4 KiB page.
 pub fn map_page(phys: u64, virt: u64, flags: u64) -> Result<(), &'static str> {
+    lock_page();
+    let r = map_page_unlocked(phys, virt, flags);
+    unlock_page();
+    r
+}
+
+fn map_page_unlocked(phys: u64, virt: u64, flags: u64) -> Result<(), &'static str> {
     let p4 = p4();
     let i4 = ((virt >> 39) & 0x1FF) as usize;
     let p3 = next_level(&mut p4.entries[i4], true).ok_or("no P3 frame")?;
@@ -193,6 +217,18 @@ pub fn create_address_space() -> Result<u64, &'static str> {
 /// Page tables below PML4 are private to that address space and allocated
 /// below 1 GiB (identity-mapped, so direct phys deref is valid).
 pub fn map_page_as(pml4_phys: u64, phys: u64, virt: u64, flags: u64) -> Result<(), &'static str> {
+    lock_page();
+    let r = map_page_as_unlocked(pml4_phys, phys, virt, flags);
+    unlock_page();
+    r
+}
+
+fn map_page_as_unlocked(
+    pml4_phys: u64,
+    phys: u64,
+    virt: u64,
+    flags: u64,
+) -> Result<(), &'static str> {
     if pml4_phys >= 0x4000_0000 { return Err("PML4 out of identity range"); }
     unsafe {
         // Walk/create explicitly so every level is created inside the right

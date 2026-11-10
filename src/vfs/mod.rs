@@ -123,7 +123,7 @@ pub const CAP_FILE_IO: u8 = 4;
 pub const CAP_FILE_WRITE: u8 = 5;
 pub const CAP_DIR_OP: u8 = 6;
 
-pub fn ly_vfs_perm_check(_path: &str, tid: u32, write: bool) -> bool {
+pub fn ly_vfs_perm_check(path: &str, tid: u32, write: bool) -> bool {
     let caps = crate::sched::ly_sched_thread_caps(tid);
     if !capability::ly_cap_check(caps, CAP_FILE_IO) {
         return false;
@@ -131,6 +131,10 @@ pub fn ly_vfs_perm_check(_path: &str, tid: u32, write: bool) -> bool {
     if write && !capability::ly_cap_check(caps, CAP_FILE_WRITE) {
         return false;
     }
+    // 令牌层 + SIP：私有版按会话令牌 64 位能力集判定写入、并对关键路径做
+    // SIP 守卫（审计落 AUD_KIND_PRIV_DENY）。令牌表/审计/策略表属 security
+    // 策略层与 auth 用户态服务，不在公开 TCB 内，此处整段留桩。
+    // [REDACTED: session-token + SIP guard (security policy KC)]
     true
 }
 
@@ -371,4 +375,69 @@ pub fn ly_vfs_init() {
     serial::log("   vfs: layer ready (fd table ");
     serial::log_u(MAX_FD as u64);
     serial::log(", LFS backend, real perm hook)\r\n");
+}
+
+/// 建立标准目录树（第一阶段：挂载后立刻可用的一般目录）。
+///
+/// 这些路径不在 SIP 表里，System 令牌尚未签发也能建。放在挂载之后立即调用，
+/// 是为了让 `auth_init` 读 `/cfg/users` 时命中的是"文件不存在"而不是"目录不存在"。
+pub fn ly_vfs_ensure_std_tree_pre() {
+    const DIRS: [&str; 11] = [
+        "/etc",
+        "/home",
+        "/home/user",
+        "/bin",
+        "/tmp",
+        "/var",
+        "/cfg",
+        "/opt",
+        "/registry",
+        "/lib",
+        "/lib/kc",
+    ];
+    ensure_dirs(&DIRS);
+}
+
+/// 建立标准目录树（第二阶段：受关键路径保护策略约束、需要系统级凭据的目录）。
+///
+/// 这两个目录在私有版受关键路径保护策略管控，必须在系统级凭据签发之后建立，
+/// 否则会被拒绝，审计日志落盘时一直找不到 `/var/log`（已在实机踩到）。
+/// `/sys` 属于内核只读信息区，由内核在需要时挂载，不由用户态创建，故不在此列表。
+pub fn ly_vfs_ensure_std_tree_post() {
+    const DIRS: [&str; 2] = ["/var/log", "/var/auth"];
+    ensure_dirs(&DIRS);
+}
+
+fn ensure_dirs(dirs: &[&str]) {
+    for d in dirs {
+        if let Err(e) = ensure_dir_raw(d) {
+            serial::log("   vfs: mkdir failed ");
+            serial::log(d);
+            serial::log(" (");
+            serial::log(e);
+            serial::log(")\r\n");
+        }
+    }
+}
+
+/// 内核自有的目录建立，不经 FDTABLE 与令牌/SIP 检查。
+///
+/// 这两个阶段发生在登录体系就绪之前（`pre` 早于 System 令牌签发，`post` 紧随其后），
+/// 走 `ly_vfs_open` 会因"没有令牌"被写权限判定拒掉，之前就是这样让 `/cfg`、`/var/log`
+/// 全部建不出来。目录树属于内核初始化工作，不是任何用户请求，所以直接落 LFS。
+fn ensure_dir_raw(path: &str) -> Result<(), &'static str> {
+    unsafe {
+        if !ROOT_MOUNTED {
+            return Err("root not mounted");
+        }
+    }
+    let (dir_path, name) = split_path(path);
+    let parent = resolve_dir(dir_path)?;
+    if name.is_empty() {
+        return Ok(());
+    }
+    if lfs::lfs_lookup(parent, name).is_ok() {
+        return Ok(());
+    }
+    lfs::lfs_create(parent, name, lfs::LFS_DTYPE_DIR).map(|_| ())
 }

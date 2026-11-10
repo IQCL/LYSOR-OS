@@ -189,29 +189,51 @@ unsafe fn clear_bit(frame: usize) {
     }
 }
 
+/// 物理分配器全局锁：多 CPU 并发 alloc/free 会撕裂位图/计数器（竞态写坏页表），
+/// 所有分配/释放/标记路径必须串行化。锁不递归（alloc 返回前已释放）。
+static PHYS_LOCK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+fn lock_phys() {
+    use core::sync::atomic::Ordering;
+    while PHYS_LOCK.swap(true, Ordering::Acquire) {
+        unsafe { core::arch::asm!("pause", options(nomem, nostack, preserves_flags)) };
+    }
+}
+
+fn unlock_phys() {
+    use core::sync::atomic::Ordering;
+    PHYS_LOCK.store(false, Ordering::Release);
+}
+
 /// Allocate a single 4 KiB frame. Returns the physical address.
 pub fn alloc_frame() -> Option<u64> {
-    unsafe {
+    lock_phys();
+    let r = unsafe {
+        let mut found = None;
         for (wi, w) in BITMAP.words.iter().enumerate() {
             if *w != u64::MAX {
-                // find first zero bit
                 let inv = !*w;
                 let bit = inv.trailing_zeros() as usize;
                 let frame = wi * 64 + bit;
                 set_bit(frame);
-                return Some((frame * FRAME_SIZE) as u64);
+                found = Some((frame * FRAME_SIZE) as u64);
+                break;
             }
         }
-        None
-    }
+        found
+    };
+    unlock_phys();
+    r
 }
 
 /// Free a previously allocated frame.
 pub fn free_frame(paddr: u64) {
+    lock_phys();
     unsafe {
         let frame = (paddr as usize) / FRAME_SIZE;
         clear_bit(frame);
     }
+    unlock_phys();
 }
 
 /// 标记一段物理地址范围为 reserved（不会被 alloc_frame 拿走）。

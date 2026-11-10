@@ -73,10 +73,16 @@ pub fn ly_chan_open(name: &str, owner_tid: u32) -> Result<usize, &'static str> {
 }
 
 /// Send a message to a channel (copy-in).
-pub fn ly_chan_send(chan: usize, msg: &LyMsg) -> Result<(), &'static str> {
+/// 认证：受 owner 保护的通道只允许 owner 本人或消息目标线程投递，
+/// 防止任意线程向他人通道注入（队列污染/占满 DoS）。
+pub fn ly_chan_send(chan: usize, msg: &LyMsg, caller_tid: u32) -> Result<(), &'static str> {
     unsafe {
         if chan >= MAX_CHANNELS_A { return Err("bad chan"); }
         let c = &mut CHANS_A[chan];
+        if c.owner_tid != 0 && caller_tid != c.owner_tid
+            && (msg.dst_tid == 0 || msg.dst_tid != caller_tid) {
+            return Err("access denied: sender not authorized");
+        }
         if c.count >= MSG_QUEUE_DEPTH { return Err("queue full"); }
         c.buf[c.tail] = *msg;
         c.tail = (c.tail + 1) % MSG_QUEUE_DEPTH;

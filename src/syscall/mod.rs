@@ -42,19 +42,28 @@ const CAP_FILE_IO: u8 = 4;
 const CAP_IPC: u8 = 7;
 const CAP_SCHED: u8 = 8;
 
-/// Real capability check: the calling thread's CapSet from the TCB.
+/// 线程 CapSet 能力判定（TCB 侧）。
+///
+/// 私有版的完整语义还要再叠一层"会话令牌能力位"（登录后按用户令牌、未登录按
+/// System 令牌），那属于 auth 用户态服务与 security 策略层，不在公开 TCB 内，
+/// 此处留桩；公开版只做线程能力位判定。
 fn ly_cap_has(cap: u8, tid: u32) -> bool {
-    sched::ly_sched_thread_caps(tid).has(cap)
+    if !sched::ly_sched_thread_caps(tid).has(cap) {
+        return false;
+    }
+    // [REDACTED: session-token capability layer (auth user-service + security policy KC)]
+    true
 }
 
 /// Validate a user-supplied pointer: non-null and inside a user-mapped range.
 /// 两轨：legacy 低内存（<1 GiB 身份映射）与 lyx 应用高区
 /// （USER_BASE..USER_STACK_TOP：镜像 + 私有用户栈）。
+/// 用户指针合法性：仅 USER_BASE..USER_STACK_TOP 区间（高半用户区）。
+/// 低 1GiB 身份映射为 supervisor-only（内核物理内存），用户态不可访问。
 fn user_ptr(p: usize) -> bool {
     p != 0
-        && (p < 0x4000_0000
-            || (p >= crate::memory::paging::USER_BASE as usize
-                && p < crate::memory::paging::USER_STACK_TOP as usize))
+        && p >= crate::memory::paging::USER_BASE as usize
+        && p < crate::memory::paging::USER_STACK_TOP as usize
 }
 
 /// Unified syscall entry. Called from the ISR dispatcher with the TrapFrame.
@@ -110,8 +119,10 @@ pub extern "C" fn ly_syscall_entry(frame: *mut TrapFrame) -> u64 {
             if !ly_cap_has(CAP_IPC, tid) { result = -13; }
             else if !user_ptr(a1) { result = -14; }
             else {
-                let msg = unsafe { &*(a1 as *const LyMsg) };
-                match ly_chan_send(a0, msg) {
+                let msg = unsafe { &mut *(a1 as *mut LyMsg) };
+                // 防伪造：src_tid 必须由系统强制写为当前线程，拒绝用户自填（否则可冒充他人）
+                msg.src_tid = tid as u32;
+                match ly_chan_send(a0, msg, tid as u32) {
                     Ok(()) => result = 0,
                     Err(e) => {
                         serial::log("   syscall: ipc_send chan=");

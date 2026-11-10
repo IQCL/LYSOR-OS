@@ -21,7 +21,7 @@ use crate::smp::MAX_CPUS;
 use capability::CapSet;
 
 const MAX_THREADS: usize = 32;
-const STACK_PAGES: usize = 4; // 16 KiB per kernel stack
+const STACK_PAGES: usize = 64; // 256 KiB per kernel stack（TLS 握手/X25519/RSA 深调用链 + 商店解析渲染；16 KiB/64 KiB 均会溢出踩坏相邻帧 → ret 进 .rodata GP）
 #[allow(dead_code)] // 派生值，预留（栈大小基准）
 const STACK_SIZE: usize = STACK_PAGES * 4096;
 
@@ -52,6 +52,8 @@ struct Tcb {
     home_cpu: u32,
     /// CPU 亲和：只允许在这个 CPU 上跑（u32::MAX = 任意 CPU）。
     aff_cpu: u32,
+    /// 调度优先级：数值越小越优先（0 = 最高，UI 线程用 1，普通/压测线程 0x7F）。
+    prio: u8,
 }
 
 impl Tcb {
@@ -62,6 +64,7 @@ impl Tcb {
             entry: 0, caps: CapSet::empty(), runtime_ticks: 0,
             pml4: 0, as_slot: usize::MAX, home_cpu: u32::MAX,
             aff_cpu: u32::MAX,
+            prio: 0x7F,
         }
     }
 }
@@ -104,6 +107,16 @@ pub fn ly_sched_create_on_cpu(
     entry: extern "C" fn(),
     aff: u32,
 ) -> Option<u32> {
+    ly_sched_create_prio(name, entry, aff, 0x7F)
+}
+
+/// 创建内核线程并指定优先级（prio 越小越优先；UI 线程用 1，压测线程用 0x7F）。
+pub fn ly_sched_create_prio(
+    name: &'static str,
+    entry: extern "C" fn(),
+    aff: u32,
+    prio: u8,
+) -> Option<u32> {
     let _g = TCB_LOCK.lock();
     unsafe {
         let mut slot = None;
@@ -129,6 +142,7 @@ pub fn ly_sched_create_on_cpu(
             entry: entry as u64, caps: CapSet::all(), runtime_ticks: 0,
             pml4: 0, as_slot: usize::MAX, home_cpu: u32::MAX,
             aff_cpu: aff,
+            prio,
         };
 
         serial::log("   sched: created tid=");
@@ -141,6 +155,8 @@ pub fn ly_sched_create_on_cpu(
         } else {
             serial::log("\"");
         }
+        serial::log(" prio=");
+        serial::log_u(prio as u64);
         serial::log("\r\n");
         Some(tid)
     }
@@ -172,11 +188,17 @@ pub fn ly_sched_create_process(
         let tid = NEXT_TID.fetch_add(1, Ordering::Relaxed) as u32;
         crate::security::stack_canary_arm(stack_top, tid);
 
+        // 静态能力位：私有版由会话令牌推导（64 位令牌能力截断映射到 CapSet）。
+        // 令牌表属 security 策略层 / auth 用户态服务，不在公开 TCB 内，此处留桩。
+        // [REDACTED: token-derived cap set (security token table + auth session)]
+        let caps = CapSet::all();
+
         TCB_TABLE[idx] = Tcb {
             tid, name, state: ThreadState::Ready,
             saved_rsp: rsp, stack_base: base, stack_pages: STACK_PAGES,
-            entry, caps: CapSet::all(), runtime_ticks: 0,
+            entry, caps, runtime_ticks: 0,
             pml4, as_slot, home_cpu: u32::MAX, aff_cpu: u32::MAX,
+            prio: 0x7F,
         };
 
         serial::log("   sched: created PROCESS tid=");
@@ -185,6 +207,8 @@ pub fn ly_sched_create_process(
         serial::log(name);
         serial::log("\" ring3 cr3=0x");
         serial::log_hex(pml4);
+        serial::log(" caps=0x");
+        serial::log_hex(caps.bits() as u64);
         serial::log("\r\n");
         Some(tid)
     }
@@ -503,6 +527,8 @@ unsafe fn pick_next_ready(cur_idx: usize) -> u64 {
     // 亲和判定用 LAPIC APIC ID（不经 GS，理由同 ly_sched_timer_tick）
     let my_cpu = crate::smp::lapic::apic_id();
     for pass in 0..2u32 {
+        // 优先级：在可跑的候选里挑 prio 最小的（数值小 = 更优先）。
+        let mut best: Option<(usize, u8)> = None;
         for step in 1..=MAX_THREADS {
             let idx = (cur_idx + step) % MAX_THREADS;
             if idx == 0 { continue; } // BSP idle is pinned to CPU0
@@ -513,6 +539,12 @@ unsafe fn pick_next_ready(cur_idx: usize) -> u64 {
                 _ => t.aff_cpu == u32::MAX,
             };
             if !ok { continue; }
+            match best {
+                Some((_, p)) if p <= t.prio => {}
+                _ => best = Some((idx, t.prio)),
+            }
+        }
+        if let Some((idx, _)) = best {
             TCB_TABLE[idx].state = ThreadState::Running;
             return switch_to(idx);
         }
@@ -526,6 +558,7 @@ unsafe fn pick_next_ready(cur_idx: usize) -> u64 {
 unsafe fn ly_sched_pick_next_locked() -> ! {
     let my_cpu = cpu_local::cpu_id() as u32;
     for pass in 0..2u32 {
+        let mut best: Option<(usize, u8)> = None;
         for step in 1..=MAX_THREADS {
             let idx = (current_tid() as usize + step) % MAX_THREADS;
             if idx == 0 { continue; }
@@ -536,6 +569,12 @@ unsafe fn ly_sched_pick_next_locked() -> ! {
                 _ => t.aff_cpu == u32::MAX,
             };
             if !ok { continue; }
+            match best {
+                Some((_, p)) if p <= t.prio => {}
+                _ => best = Some((idx, t.prio)),
+            }
+        }
+        if let Some((idx, _)) = best {
             TCB_TABLE[idx].state = ThreadState::Running;
             let rsp = switch_to(idx);
             // exit 路径持锁切换：ly_sched_exit 的 SpinGuard 永不 drop（栈被
@@ -632,6 +671,7 @@ pub fn ly_sched_init() {
             as_slot: usize::MAX,
             home_cpu: 0,
             aff_cpu: 0,
+            prio: 0x7F,
         };
         crate::security::stack_canary_arm(boot_top, tid);
     }
@@ -673,6 +713,7 @@ pub fn ly_sched_run() -> ! {
             entry: 0, caps: CapSet::all(), runtime_ticks: 0,
             pml4: 0, as_slot: usize::MAX, home_cpu: u32::MAX,
             aff_cpu: u32::MAX,
+            prio: 1,
         };
         CURRENT_TID_PER_CPU[0].store(main_tid as usize, Ordering::Relaxed);
         serial::log("   sched: registered main as tid=");
@@ -680,7 +721,7 @@ pub fn ly_sched_run() -> ! {
         serial::log(" (boot stack, no canary)\r\n");
     }
     serial::log("   sched: main entering selftest\r\n");
-    // [REDACTED: ring3 native-app selftest (exec loader, preinstalled apps)]
+    // [REDACTED: ring3 native-app selftest (tty cmdline + exec loader + preinstalled apps)]
     unsafe { core::arch::asm!("sti"); }
 
     // 多核 BSOD 取证（可选 feature）：等 SMP dump（5s 后）完成，再在

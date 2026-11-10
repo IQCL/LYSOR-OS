@@ -38,6 +38,10 @@ impl CapSet {
         if cap >= 32 { return false; }
         self.bits & (1 << cap) != 0
     }
+    /// 由外部令牌系统构造任意能力集（低位 32 位与 64 位令牌能力一一对应）。
+    pub const fn from_bits(bits: u32) -> Self {
+        CapSet { bits }
+    }
     pub fn grant(&mut self, cap: u8) {
         if cap < 32 { self.bits |= 1 << cap; }
     }

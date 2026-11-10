@@ -148,7 +148,15 @@ extern "C" fn ly_isr_handler(frame: &mut TrapFrame) -> u64 {
     }
 
     if vec < 32 {
-        // [REDACTED: KC fault dispatch (kcomponent) — non-TCB component model]
+        // 用户态异常（ring3）：杀当前线程而非蓝屏 —— 恶意应用 #PF/#GP
+        // 不得导致全系统崩溃（Windows/macOS 语义：杀进程，系统存活）。
+        if frame.cs & 3 == 3 {
+            serial::log("   isr: user fault, killing tid=");
+            serial::log_u(crate::sched::current_tid() as u64);
+            serial::log("\r\n");
+            crate::sched::ly_sched_exit(); // !（永不返回，调度器接管）
+        }
+        // [REDACTED: KC fault dispatch (kcomponent, non-TCB component model)]
         serial::log("   fatal CPU exception - blue screen, tid=");
         serial::log_u(crate::sched::current_tid() as u64);
         serial::log("\r\n");
