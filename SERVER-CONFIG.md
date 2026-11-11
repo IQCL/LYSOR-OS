@@ -13,9 +13,12 @@
 |---|---|---|---|
 | 应用商店服务端 | `/etc/store.conf` → `base_url=` | 未配置（显示"软件库未配置"） | 见 §3 |
 | 软件库下载源 | 同 `base_url`（/repo/ 路径约定） | 占位 | 见 §3.2 |
-| OAuth2 授权服务 | `www.iqcl.cn`（本机代理 127.0.0.1:8087） | 约定已留、服务端待建 | 见 §4 |
+| OAuth2 设备码授权服务 | `www.iqcl.cn`（直连 `/api/yggdrasil/oauth2/*`） | 约定已留、服务端待建 | 见 §4 |
+| 系统更新服务器 | `/etc/update.conf` → `server=` | 协议已定、静态站待搭 | 见 §8 |
+| 危险操作上报 | GitHub Issues（token 仅环境变量） | 主机侧脚本就绪；内核直连待 TLS | 见 §9 |
 | 浏览器 TLS 证书 | `/etc/tls/`（M8 内核 TLS 客户端已闭环；证书加载待浏览器联调） | 已实现 | 见 §5 |
 | 开发者签名公钥 | 内核内嵌证书（`src/sig/mod.rs`，LYSOR-DEV-0001/0002） | 已内置开发轨 | 见 §1 |
+| MODE=4 远程安装 | cfg `REMOTE_IP`/`REMOTE_PORT`（仅 MODE=4 解析） | 当前串口控制台；未来网络中继待定 | 见 §10 |
 | 域名重定向 | Cloudflare 规则（rainyun.iqcl.de5.net → www.iqcl.de5.net/rainyun） | 用户已配 | 见 §6 |
 
 ---
@@ -113,24 +116,26 @@ dev seed 指纹：f3669833a1e5e4beb5c2db9cea233cb58c7583aaa693fcd7252578afd423dd
 
 ---
 
-## 4. OAuth2 授权服务（www.iqcl.cn 服务端，待你实现）
+## 4. OAuth2 设备码授权服务（www.iqcl.cn 服务端，待你实现）
 
-系统内已有：设备码/轮询/userinfo 会话（`src/auth.rs`）+ 本机代理约定
-`127.0.0.1:8087`（见 system.md "本机 OAuth2 接口"）。
+系统内已有：设备码/轮询/userinfo 会话（`src/auth.rs`）。客户端固定
+`client_id=lysor-os/0.2.0`，host 固定 `www.iqcl.cn`，走免注册设备码轨。
 
 **服务端要实现 3 个端点**（与内核约定对齐）：
 
-| 端点 | 请求 | 返回 |
+| 端点 | 方法 / 入参 | 返回 |
 |---|---|---|
-| `/oauth2/device` | 无参数 | `device_code`, `user_code`, `verification_uri`, `expires_in=600` |
-| `/oauth2/poll` | `device_code` | `authorization_pending` / `success(+token)` / `access_denied` |
-| `/oauth2/userinfo` | `access_token` | `{"level": 0..999}`（level>=100 判开发者） |
+| `/api/yggdrasil/oauth2/device_authorization` | POST，`application/x-www-form-urlencoded`，`client_id`、`scope=openid profile` | 200：`device_code`、`user_code`、`verification_uri`、`interval`（秒，默认 5）、`expires_in`（默认 600） |
+| `/api/yggdrasil/oauth2/token` | POST，form：`grant_type=device_code`、`client_id`、`device_code` | 200：`access_token`、`refresh_token`；400：`error` ∈ `authorization_pending` / `slow_down` / `expired_token` / `access_denied` |
+| `/api/yggdrasil/oauth2/userinfo` | GET，`Authorization: Bearer <access_token>` | 200：`username`、`level`、`lux`（`level>=100` 判开发者） |
+
+用户在 `https://www.iqcl.cn/oauth/` 输入 `user_code` 完成授权。
 
 安全要求：
-- `expires_in` 固定 600s；`refresh_token` 每次轮换。
-- `client_secret` 永不下发（OS 只用免注册设备码轨）。
-- 过渡期明文 HTTP 仅限该路径；TLS 上线后全站强制 HTTPS。
-- userinfo 返回 `level` 字段是开发者判定（Shan IDE 打包门解锁）的唯一依据。
+- `expires_in` 固定 600s；`refresh_token` 每次轮换；
+- `client_secret` **永不下发**（OS 只用免注册设备码轨，不走通用 OAuth 授权码轨）；
+- 过渡期明文 HTTP 仅限该路径；TLS 上线后全站强制 HTTPS；
+- userinfo 返回 `level` 字段是开发者判定（未签名应用安装门解锁）的唯一依据。
 
 ---
 
@@ -184,12 +189,54 @@ frame-ancestors 'none'
 
 ---
 
-## 8. 配置核对清单（上线前逐项打勾）
+## 8. 系统更新服务器（静态站 + 可选清单接口）
+
+- 客户端配置：`/etc/update.conf` → `server=https://update.iqcl.cn`；换服务器地址只改这一行，
+  不用重编内核；`channel` / `min_version` 首启自动生成。
+- **形态 A（零后端）**：静态托管 `/stable/lysor-update-<版本>.lyupd`，客户端下载后自己验签、
+  自己决定装不装，服务器连路由都不用写。
+- **形态 B（清单 + 下载，可做灰度/公告）**：`GET /api/update?channel=stable&version=<code>`
+  返回 JSON：`version`、`version_code`、`kind`（0=内核包 / 1=整盘介质）、`size`、整包
+  `sha256`、`url`、`notes`、`mandatory`。客户端只信任包内被签名覆盖的 `version` 和
+  `sha256(payload)`，清单只作指路 + 公告；无新版本返回 204 或不带 `url` 的清单。
+- 签名：离线签名机保存 Ed25519 seed，**不进仓库、不上服务器**；包格式与上生产换钥步骤见
+  更新协议文档与签名指南。
+
+## 9. 危险操作上报（GitHub Issues）
+
+- 系统内审计已落盘 `/var/log/audit.log`（只追加不覆盖）；主机侧 `tools/danger_report.py`
+  把危险类别聚合成一条 issue，默认 dry run 不联网写。
+- **你要准备**：仓库开启 Issues；一枚细粒度 PAT，权限**只勾 `issues:write`**，只从环境变量
+  `GITHUB_TOKEN` 读取，不落盘、不进仓库、不写进镜像。
+- 命令：
+  ```powershell
+  python tools/danger_report.py --log audit.log --repo <你的仓库>            # dry run
+  $env:GITHUB_TOKEN="github_pat_..."
+  python tools/danger_report.py --log audit.log --repo <你的仓库> --send --host <机器标签>
+  ```
+- 红线：issue 正文不写口令、票据、密钥（`what` 只记操作对象路径/命令名）；脚本不提供
+  清理审计或按时间删日志的入口。
+- **内核内自动直连未做**：前置条件按顺序为 修 SM2 自测失败 → crypto 加载 → TLS 自测通 →
+  在内核加 `lyrep` 服务。在此之前：挂盘或串口 `cat /var/log/audit.log`，取出文本喂给脚本。
+
+## 10. MODE=4 远程安装（当前串口控制台；未来网络中继待定）
+
+- 当前 MODE=4 走 COM1 串口控制台：同意/选盘/命令全部经串口字节流收发；**安装器不发起
+  网络连接**。
+- cfg 里 `REMOTE_IP` / `REMOTE_PORT` 仅在 MODE=4 上屏显示；本地图形 / 本地 TUI / 无人值守
+  模式**不解析这两行**，填了无效——防止安装包被改后在本地模式指向恶意地址。
+- 未来若做"网络远程装机"：需要一台 TCP 监听 / 串口转以太网中继转发字节流到配置的
+  `REMOTE_IP:REMOTE_PORT`；中继鉴权、帧格式、TLS 通道待内核网络栈与 TLS 客户端联调后定。
+- 同意页在串口模式同样强制：必须收到 `Y` 才继续，无跳过开关。
+
+## 11. 配置核对清单（上线前逐项打勾）
 
 - [ ] §1：离线签名服务器就位，开发种子与内核证书公钥一致
 - [ ] §3：软件库服务器搭建，`base_url` 填入系统 `/etc/store.conf` 并替换 §3.2 占位
-- [ ] §4：OAuth2 三端点上线（device/poll/userinfo），level>=100 判开发者
+- [ ] §4：OAuth2 三端点上线（device_authorization/token/userinfo），level>=100 判开发者
 - [ ] §5：TLS 证书就绪（服务端 + 系统 /etc/tls 浏览器联调），CSP 默认策略生效
   （M8 内核 TLS 客户端 E2E 已通过，见 docs/BROWSER_PLAN.md）
+- [ ] §8：更新静态站/清单接口就位，`.lyupd` 由离线签名机签发；上生产前完成换钥
+- [ ] §9：Issues 开启，`issues:write` 细粒度 token 走环境变量；取日志链路可用
 - [ ] §6：域名/重定向确认（已配）
 - [ ] 本文件 §3.2 占位替换为真实软件库地址后同步回公开仓
