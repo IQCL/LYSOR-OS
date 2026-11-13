@@ -94,6 +94,7 @@ pub fn putc(c: u8) {
         }
         while !is_ready() {}
         outb(COM1, c);
+        // [REDACTED: vga text-console mirror, non-TCB]
     }
     unlock_serial();
 }
