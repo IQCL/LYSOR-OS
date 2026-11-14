@@ -1,5 +1,7 @@
 # LYSOR OS 应用开发指南（APP_DEV_GUIDE）
 
+> 语言：中文 · [English](en/APP_DEV_GUIDE.md)
+
 本指南面向应用开发者：如何在 LYSOR OS 上编写、打包、运行**原生应用（.lyx）**与**瞬应用（.lyap）**。
 
 ## 1. 环境搭建
@@ -30,7 +32,7 @@ LYX（"LYX1"）是 LYSOR OS 原生可执行格式（类似 .exe / ELF）：
 [ Header 64B ][ .text ][ .rodata ][ .data ][ algo 1B ][ sig 64B ]
 ```
 
-- magic = `0x4C595831`（"LYX1"），头结构 `LyxHeader` 64 字节（字段见公开源码 `src/exec/mod.rs`）
+- magic = `0x4C595831`（"LYX1"），头结构 `LyxHeader` 64 字节（字段见应用装载器公开契约）
 - **签名在文件尾**：1 字节算法标识（0 = SM2 国密轨，1 = Ed25519）+ 64 字节签名，被签内容 = 文件尾之前的全部字节
 - 装载器强制验签：magic 非法、版本过新、text/data 超限（1MB）、算法未知或**验签失败一律拒绝装载**
 
@@ -116,13 +118,13 @@ install myapp.lyap
 
 ## 7. 调试
 
-- 串口输出是主要调试手段：`serial::log(...)`（COM1，QEMU `-serial stdio`）
+- 串口输出是主要调试手段：串口日志（COM1，QEMU `-serial stdio`）
 - 系统终端可执行 `ls / cat / ps` 等 coreutils 查看状态
 - 内核构建/运行验证见 [TESTING.md](TESTING.md)
 
 ## 8. 安装与签名门（v0.2）
 
-应用装载统一走三态验签（`ly_verify_*`）：
+应用装载统一走三态验签回路：
 
 | 结果 | 行为 |
 |------|------|
@@ -132,4 +134,4 @@ install myapp.lyap
 
 - 已安装注册表 `/etc/apps.conf`：`name|version|path|signed`，开始菜单"已安装"分组渲染；
 - 开发者判定：IQCL 登录会话 `userinfo.level ≥ 100`（设备码流程见 [SYSCALL_API.md](SYSCALL_API.md) 网络节与白皮书 §4.8）；
-- 签名工具与密钥管理：签名在外部服务器完成（`sign_lyx.py` / `sign_lyap.py`），私钥绝不进入内核/仓库——完整操作见私有仓 `SIGNING_GUIDE.md`，公开仓只提供接口契约与格式规范。
+- 签名工具与密钥管理：签名在外部服务器完成（`sign_lyx.py` / `sign_lyap.py`），私钥绝不进入内核/仓库——完整操作见 SIGNING_GUIDE.md，公开仓只提供接口契约与格式规范。

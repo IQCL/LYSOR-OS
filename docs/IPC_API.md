@@ -1,5 +1,7 @@
 # LYSOR OS IPC API（IPC_API）
 
+> 语言：中文 · [English](en/IPC_API.md)
+
 LYSOR OS 提供**双通道 IPC**：Channel A（消息端口，拷贝式）与 Channel B（共享内存，白名单授权）。
 
 ## 1. Channel A — 消息端口
@@ -37,7 +39,7 @@ pub fn ly_chan_close(chan: usize) -> Result<(), &'static str>;
 ### 收发示例
 
 ```rust
-use crate::ipc::channel_a::{ly_chan_open, ly_chan_send, ly_chan_recv, ly_chan_close, LyMsg};
+// SDK 模块：ipc channel A（提供 ly_chan_open、ly_chan_send、ly_chan_recv、ly_chan_close、LyMsg）
 
 let ch = ly_chan_open("demo", 0).unwrap();
 

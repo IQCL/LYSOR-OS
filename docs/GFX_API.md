@@ -1,15 +1,17 @@
 # LYSOR OS 图形 API（GFX_API）
 
-GFX 是应用的**唯一绘图出口**。应用（含桌面、窗口、系统软件）禁止直接写帧缓冲，所有绘制经 GFX API 转发至图形组件 `lycomp_gfx` 完成。
+> 语言：中文 · [English](en/GFX_API.md)
+
+GFX 是应用的**唯一绘图出口**。应用（含桌面、窗口、系统软件）禁止直接写帧缓冲，所有绘制经 GFX API 转发至图形组件完成。
 
 ## 1. 调用链
 
 ```
-应用 → ly_gfx_*(转发) → ly_kcomp_invoke(slot, idx, regs)
-     → lycomp_gfx（组件侧私有栈）→ 栅格化/绘制 → 帧缓冲
+应用 → ly_gfx_*(转发) → 组件调用(slot, idx, regs)
+     → 图形组件（组件侧私有栈）→ 栅格化/绘制 → 帧缓冲
 ```
 
-本公开版不含 `lycomp_gfx` 实现（属私有完整版），但 **API 契约与调用索引保持稳定**，面向组件开发者公开。
+本公开版不含图形组件实现（属私有完整版），但 **API 契约与调用索引保持稳定**，面向组件开发者公开。
 
 ## 2. 颜色类型
 
@@ -24,7 +26,7 @@ impl LyColor {
 }
 ```
 
-## 3. 调用索引（ly_kcomp_invoke fn_idx）
+## 3. 调用索引（组件调用 fn_idx）
 
 组件 ABI 层的 16 项功能索引（`regs[0]` 起为参数）：
 
@@ -74,7 +76,7 @@ pub fn ly_gfx_set_pixel(x: i32, y: i32, c: LyColor);
 ## 5. 示例
 
 ```rust
-use crate::gfx::{ly_gfx_clear, ly_gfx_rrect, ly_gfx_text_sz, LyColor};
+// SDK 模块：gfx（提供 ly_gfx_clear、ly_gfx_rrect、ly_gfx_text_sz、LyColor）
 
 ly_gfx_clear(LyColor::surface());
 ly_gfx_rrect(20, 20, 200, 80, 8, LyColor::accent());

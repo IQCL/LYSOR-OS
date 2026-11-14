@@ -17,7 +17,7 @@
 | 系统更新服务器 | `/etc/update.conf` → `server=` | 协议已定、静态站待搭 | 见 §8 |
 | 危险操作上报 | GitHub Issues（token 仅环境变量） | 主机侧脚本就绪；内核直连待 TLS | 见 §9 |
 | 浏览器 TLS 证书 | `/etc/tls/`（M8 内核 TLS 客户端已闭环；证书加载待浏览器联调） | 已实现 | 见 §5 |
-| 开发者签名公钥 | 内核内嵌证书（`src/sig/mod.rs`，LYSOR-DEV-0001/0002） | 已内置开发轨 | 见 §1 |
+| 开发者签名公钥 | 内核内嵌证书（slot 0 / slot 1） | 已内置开发轨 | 见 §1 |
 | MODE=4 远程安装 | cfg `REMOTE_IP`/`REMOTE_PORT`（仅 MODE=4 解析） | 当前串口控制台；未来网络中继待定 | 见 §10 |
 | 域名重定向 | Cloudflare 规则（rainyun.iqcl.de5.net → www.iqcl.de5.net/rainyun） | 用户已配 | 见 §6 |
 
@@ -27,17 +27,16 @@
 
 ### 1.1 双轨算法与当前内置证书（公开信息，可进仓库）
 
-- **国密轨**：SM2（GB/T 32918），证书 `LYSOR-DEV-0001`（slot 0）。
-- **现代轨**：Ed25519（RFC 8032），证书 `LYSOR-DEV-0002`（slot 1）。
-- 内核验证逻辑（fail-closed）：`src/sig/mod.rs` → `crypto::ly_verify_sig`；
+- **国密轨**：SM2（GB/T 32918），证书 `<dev-id>`（slot 0）。
+- **现代轨**：Ed25519（RFC 8032），证书 `<dev-id>`（slot 1）。
+- 内核验证逻辑（fail-closed）：密码组件按内置证书表比对；
   无匹配证书 / 算法非法 / 验签失败 → 一律拒绝（Unsigned/Bad 三态见
   docs/SIGNING_GUIDE.md）。
 
 ### 1.2 Ed25519 开发轨公钥（已内置内核，属公开密钥）
 
 ```
-dev seed 指纹：f3669833a1e5e4beb5c2db9cea233cb58c7583aaa693fcd7252578afd423ddc6
-派生公钥    ：2278f7387e5643945ea3d35c810b4c1b3a4df8dbd039d803102294dcd7168818
+内核证书内的公开公钥（非私钥、非种子）：2278f7387e5643945ea3d35c810b4c1b3a4df8dbd039d803102294dcd7168818
 ```
 
 - **种子（私钥材料）只保存在你的离线签名服务器**，绝不进本仓库。
@@ -46,14 +45,13 @@ dev seed 指纹：f3669833a1e5e4beb5c2db9cea233cb58c7583aaa693fcd7252578afd423dd
 
 ### 1.3 你（服务端）要做的
 
-1. 在离线机生成开发种子：`python tools/ed25519.py gen > /secure/dev-ed25519.seed`
-   （或沿用上面指纹对应的种子，二者任选其一；换种子必须同步更新内核证书与
-   已发布包签名）。
-2. 派生公钥：`python -c "import sys;sys.path.insert(0,'tools');import ed25519;print(ed25519.public_key(open(r'/secure/dev-ed25519.seed','rb').read()).hex())"`。
-3. 把公钥更新进 `src/sig/mod.rs` 的 `LYSOR-DEV-0002`（key[..32]），重建内核。
+1. 在离线机生成开发种子：`python tools/ed25519.py gen > <seed-file>`
+   （换种子必须同步更新内核证书与已发布包签名）。
+2. 派生公钥：`python -c "import sys;sys.path.insert(0,'tools');import ed25519;print(ed25519.public_key(open(r'<seed-file>','rb').read()).hex())"`。
+3. 把公钥更新进 slot 1 证书（`<dev-id>`，key[..32]），重建内核。
 4. 生产签名一律走离线签名服务器：签 .lyx → `python tools/sign_lyx.py in.lyx out.sig.lyx <seed> 1`；
    签 .lyap → `python tools/sign_lyap.py ...`（参数见 SIGNING_GUIDE）。
-5. **吊销**：在 `src/sig/mod.rs` 对应证书置 `revoked=true` 后重建发布（内核拒绝旧包）。
+5. **吊销**：在对应证书槽位置 `revoked=true` 后重建发布（内核拒绝旧包）。
 
 > 注意：内核证书里 `key[..32]` 放的是**公钥**（不是种子）。把种子误放进
 > key 数组会导致验签恒失败（本仓库已修正过该问题，见 REDACTION_LOG）。
@@ -67,7 +65,7 @@ dev seed 指纹：f3669833a1e5e4beb5c2db9cea233cb58c7583aaa693fcd7252578afd423dd
 - 已装应用登记 `/etc/apps.conf`；系统预装原生应用示范：`install_ex_selftest`
   （签名）+ 玩机技巧 `play-tips`（Ed25519 签 `.lyx` 内嵌内核镜像，开机装载，
   冒烟断言 `play-tips PROCESS started` → `exit(0x54)`）。
-- 开发者判级：`auth::auth_is_developer()`（userinfo.level >= 100，见 §4）。
+- 开发者判级：`auth_is_developer()`（userinfo.level >= 100，见 §4）。
 
 ---
 
@@ -79,7 +77,7 @@ dev seed 指纹：f3669833a1e5e4beb5c2db9cea233cb58c7583aaa693fcd7252578afd423dd
   ```
   base_url = https://你的商店域名/   ← 启用商店；缺省或空行 = 商店显示"软件库未配置"
   ```
-- 商店 UI（`src/apps/mod.rs` Store 应用）：已安装列表 + signed 徽标 + 安装指引。
+- 商店 UI（Store 应用）：已安装列表 + signed 徽标 + 安装指引。
 - 配置文档：docs/DEVELOPER_GUIDE.md §5.2（公开仓已同步）。
 
 ### 3.2 软件库下载源（占位 → 你提供地址后替换）
@@ -112,13 +110,13 @@ dev seed 指纹：f3669833a1e5e4beb5c2db9cea233cb58c7583aaa693fcd7252578afd423dd
 1. 离线机签好 `app.lyap`（§1.3）。
 2. 上传到 `<base_url>/repo/<app_id>/<version>/` + manifest。
 3. 系统内商店拉取即完成"发布"；**没有中心审核节点**（社区陪审团机制为
-   OAuth2 生态的一部分，见 docs/reference/oauth2.md）。
+   OAuth2 生态的一部分，见内部接口设计记录）。
 
 ---
 
 ## 4. OAuth2 设备码授权服务（www.iqcl.cn 服务端，待你实现）
 
-系统内已有：设备码/轮询/userinfo 会话（`src/auth.rs`）。客户端固定
+系统内已有：设备码/轮询/userinfo 会话（内核内建）。客户端固定
 `client_id=lysor-os/0.2.0`，host 固定 `www.iqcl.cn`，走免注册设备码轨。
 
 **服务端要实现 3 个端点**（与内核约定对齐）：
@@ -143,7 +141,7 @@ dev seed 指纹：f3669833a1e5e4beb5c2db9cea233cb58c7583aaa693fcd7252578afd423dd
 
 - **M8 状态**：内核 TLS 1.2 客户端已完成端到端闭环（ECDHE-RSA-AES128-GCM-SHA256，
   RSA-SHA256 验签 → PRF 派钥 → GCM 记录保护），冒烟验收 `tls: E2E OK bytes=175`
-  已通过（服务器纯 python 权威实现对拍）。实现位置 `src/net/tls.rs` + `src/crypto/`
+  已通过（服务器纯 python 权威实现对拍）。实现位于内核 TLS 客户端与 crypto 组件
   （rsa/sha256/aes），服务器参考实现 `tools/tls_server.py`。
 - 证书存放：系统内 `/etc/tls/cert.pem` + `key.pem`（浏览器 HTTPS 联调阶段实现读取）。
 - 服务端证书：`www.iqcl.cn` 用 Cloudflare Origin / 免费 CA 均可；浏览器内置
@@ -155,8 +153,8 @@ dev seed 指纹：f3669833a1e5e4beb5c2db9cea233cb58c7583aaa693fcd7252578afd423dd
   ```
 - 系统侧已做：CSP 默认策略（§7）+ TLS 客户端验链（RSA 证书链 + 签名校验）+ 记录层
   AEAD；**不做**完整 Chrome 级 CA 体系（QEMU 可用即可）。
-- 下一步（浏览器子系统，见 system.md 接力说明）：webview + 类 Chrome 浏览器，
-  本机 OAuth2 接口 `127.0.0.1:8087` 已留。
+- 下一步（浏览器子系统，见内部接口设计记录）：webview + 类 Chrome 浏览器；
+  本机 OAuth2 代理的内部约定不对外公开。
 
 ---
 
@@ -164,7 +162,7 @@ dev seed 指纹：f3669833a1e5e4beb5c2db9cea233cb58c7583aaa693fcd7252578afd423dd
 
 - `iqcl.cn` 已购，用于项目部署。
 - 重定向规则：`rainyun.iqcl.de5.net` → `www.iqcl.de5.net/rainyun`（用户已配）。
-- Cloudflare Workers 静态→动态自动切换为后续规划（system.md 记录），
+- Cloudflare Workers 静态→动态自动切换为后续规划（见内部接口设计记录），
   当前不在服务端配置清单内。
 - **不推荐也不使用 Oracle Cloud（OCI）任何产品**（用户明确要求）。
 

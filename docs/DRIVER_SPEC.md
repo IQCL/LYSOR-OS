@@ -2,7 +2,7 @@
 
 文档版本：ds-v1.0.0
 对应系统版本：LYSOR OS v0.2.0
-权威来源：`src/kcomponent/lykc.rs`、`src/kcomponent/driver.rs`（私有仓真实现，本文件为公开契约）
+权威来源：.lykc 容器装载器与驱动管理器（实现不随公开仓发布，本文件为公开契约）
 
 > **边界声明**：本文是 `.lykc` 第三方驱动的唯一权威接口契约。内核实现细节（寄存器操作、故障域汇编等）不在本文范围；一切以本文 + 公开仓基座源码为准。
 
@@ -116,7 +116,7 @@ pub struct LyDriverDesc {
 ```
 ly_kc_load(image, len)
  ├─ 尺寸/头校验（magic、version、段范围、entry、class）
- ├─ 强制验签 sig::ly_verify_lyx(去尾65B, algo, sig)   ← 失败 Err，审计
+ ├─ 强制验签 签名校验组件(去尾65B, algo, sig)   ← 失败 Err，审计
  ├─ 注册 KC 槽（私有栈/故障域/策略）
  ├─ 段映射到 KC 代码窗口（base = 0xFFFF_9000_0000_0000 + slot*4MiB，页粒度）
  ├─ 故障域内调 entry(exports) → 返回 *mut LyDriverDesc（内核立即拷贝副本）
@@ -157,12 +157,12 @@ python tools/mklykc.py --elf out/lykc_hello.elf --out out/lykc_hello.lykc \
     [--algo none|ed25519] [--key sk.pem]
 ```
 
-工具职责：解析 ELF64 段（`.text/.rodata/.data/.bss`，Rust 每符号独立段 `.ltext.*` 等全捕获）→ 平铺为镜像（头 + 连续段）→ 按 ELF entry VMA 换算镜像内偏移 → 可选 ed25519 签名。签名服务器侧复用 `sign_lyx.py`（payload = .lykc 去尾 65B；完整签名操作手册在私有仓 `SIGNING_GUIDE.md`，公开版不包含服务器操作细节与密钥管理流程）。
+工具职责：解析 ELF64 段（`.text/.rodata/.data/.bss`，Rust 每符号独立段 `.ltext.*` 等全捕获）→ 平铺为镜像（头 + 连续段）→ 按 ELF entry VMA 换算镜像内偏移 → 可选 ed25519 签名。签名服务器侧复用 `sign_lyx.py`（payload = .lykc 去尾 65B；完整签名操作手册见 SIGNING_GUIDE.md，公开版不包含服务器操作细节与密钥管理流程）。
 
 ---
 
 ## 8. 兼容与吊销
 
 - ABI 版本不符（`abi_major != 1`）→ 拒载；`.lykc` 头 version > 1 → 拒载；
-- 证书吊销（`sig::ly_cert_revoke`）后装载即拒绝，无需改动驱动镜像；
+- 证书吊销（`ly_cert_revoke`）后装载即拒绝，无需改动驱动镜像；
 - 验签失败永不降级放行——**无签名驱动装载即报错，无任何旁路**。

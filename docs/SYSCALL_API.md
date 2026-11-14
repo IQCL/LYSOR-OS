@@ -1,5 +1,7 @@
 # LYSOR OS 系统调用 ABI（SYSCALL_API）
 
+> 语言：中文 · [English](en/SYSCALL_API.md)
+
 ## 1. 调用约定
 
 系统调用通过 **INT 0x80** trap gate 进入内核：
@@ -13,7 +15,7 @@
 
 返回值：`isize`。成功 ≥ 0；失败为负的错误码（如 `-ENOSYS = -38`）。
 
-内核侧封装示例（与 `src/main.rs` 自测代码一致）：
+内核侧封装示例（与内核入口自测代码一致）：
 
 ```rust
 #[inline(never)]
@@ -53,7 +55,7 @@ unsafe fn syscall3(nr: usize, a0: usize, a1: usize, a2: usize) -> isize {
 
 ## 3. 文件操作
 
-`open` 的 flags 与 VFS 层常量一致（定义在 `src/vfs/`）：
+`open` 的 flags 与 VFS 层常量一致（定义在 VFS 层）：
 
 | flag | 值 | 含义 |
 |------|----|------|

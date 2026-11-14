@@ -356,7 +356,7 @@ pub extern "C" fn kernel_main(mb_info: u32) -> ! {
     vfs::ly_vfs_init();
     vfs::memfs::ly_memfs_init();
     syscall::ly_syscall_init();
-    // [REDACTED: package signature init (sig::ly_pkg_sig_init, app-ecosystem trust)]
+    // [REDACTED: package signature init (app-ecosystem trust)]
     {
         use ipc::channel_a::*;
         use ipc::channel_b::*;

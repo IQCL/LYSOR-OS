@@ -1,5 +1,7 @@
 # LYSOR App Package (.lyap) Manifest Specification
 
+> 语言：中文 · [English](en/LYAP_MANIFEST.md)
+
 ## 1. Overview
 
 `.lyap` is the native application package format for LYSOR OS.
@@ -20,18 +22,18 @@ The manifest header is `LyapManifest` (256 bytes, packed, repr(C)):
 | 0x08 | 64 | app_name | Null-terminated app name |
 | 0x48 | 16 | version | Null-terminated version string (e.g. "1.0.0") |
 | 0x58 | 4 | perms | Permission bitmask (see below) |
-| 0x5C | 64 | entry | Path to entry executable (e.g. "/bin/main.lyx") |
-| 0x9C | 4 | resource_count | Number of resources following manifest |
-| 0xA0 | 1 | algo | Signature algorithm id: 0 = SM2 (国密优先), 1 = Ed25519 |
+| 0x5C | 4 | resource_count | Number of resources following manifest |
+| 0x60 | 64 | entry | Path to entry executable (e.g. "/bin/main.lyx" or "shan:main.sl") |
+| 0xA0 | 1 | algo | Signature algorithm id: 0 = SM2 (国密优先), 1 = Ed25519, 0xFF = unsigned |
 | 0xA1 | 64 | sig | 64-byte raw signature over manifest[0..160] |
 | 0xE1 | 31 | (reserved) | Zero |
 
 **Signature layout changed** (old 32-byte `sig`/`pubkey` stub fields are
 obsolete): the signed region is manifest bytes `[0..160)` (`LYAP_SIGNED_LEN`),
 the algorithm byte sits at 160, and the 64-byte raw signature at 161..225.
-Verification is real and dual-track via `sig::ly_verify_lyx` → crypto
-kcomponent (SM2 GB/T 32918.2 / Ed25519 RFC 8032). Unsigned or badly-signed
-packages are rejected at parse time, never silently loaded.
+Verification is real and dual-track (SM2 GB/T 32918.2 / Ed25519 RFC 8032); the
+internal implementation is kept private. Unsigned or badly-signed packages are
+rejected at parse time, never silently loaded.
 
 Signing procedure (external signing server): see `SIGNING_GUIDE.md`.
 
@@ -75,7 +77,7 @@ let manifest = lyap::lyap_parse(package_image, package_len)?;
 
 - 装载时资源 `main.sl` 被提取到 `/sandbox/<app>/main.sl`；
 - 点击应用（开始菜单 / Shan Run 运行器）→ `lyap::lyap_launch_script(app, "shan:main.sl", out)`
-  → 内核内建瞬语言解释器（`src/shan/mod.rs`）**直接解释执行，无需安装、无需编译**；
+  → 内核内建瞬语言解释器**直接解释执行，无需安装、无需编译**；
 - 语言规范见 `docs/SHAN_LANG.md`（类 Python 子集，纯解释，安全上限内置）；
 - 签名规则与 v1 完全一致：manifest 前 160 字节双轨验签（SM2 国密优先 / Ed25519）；
   `algo=0xFF` 未签名仅限开发者会话；`Bad` 永不放行；

@@ -1,5 +1,7 @@
 # LYSOR OS 开发者指南 v1.0
 
+> 语言：中文 · [English](en/DEVELOPER_GUIDE.md)
+
 > 配套：`docs/WHITEPAPER.md`（架构白皮书）、`docs/SIGNING_GUIDE.md`（验签体系）、
 > `docs/SHAN_LANG.md`（瞬语言规范）、`docs/LYAP_MANIFEST.md`（瞬应用包格式）、
 > `docs/BROWSER_PLAN.md`（浏览器/WebView 选型）、`docs/PUBLIC_SYNC.md`（公开仓策略）。
@@ -12,8 +14,8 @@ LYSOR OS 是"不兼容他人软件"的通用系统：**所有 API 均为自有**
 
 | 层 | 位置 | 职责 | 可审查性 |
 |----|------|------|----------|
-| 内核（kernel） | `src/` 根模块（main/wm/gfx/sched/exec…） | 调度、内存、中断、图形、进程/线程、验签装载 | 最小可信集；改动需白皮书对齐 |
-| KC（内核组件） | `src/kcomponent/` | **只放需要速度的基础库**（crypto、font、vfs 原语…） | 精简单可审查，禁止膨胀 |
+| 内核（kernel） | 根模块（main/wm/gfx/sched/exec…） | 调度、内存、中断、图形、进程/线程、验签装载 | 最小可信集；改动需白皮书对齐 |
+| KC（内核组件） | 内核组件层 | **只放需要速度的基础库**（crypto、font、vfs 原语…） | 精简单可审查，禁止膨胀 |
 | UC（用户组件） | 应用/服务（原生 .lyx / 瞬应用 .lyap） | **软件迁移主战场**：把软件改写成自有 API 的真应用 | 任意扩展，不碰内核 |
 | 预装软件 | `/apps/`（此电脑/网络/文件管理器/设置/应用商店…） | 系统自带，但**是软件不是内核**，独立签名独立卸载 | 与内核解耦 |
 
@@ -48,8 +50,8 @@ python tools/sign_lyx.py <app>.lyx <out>.lyx <priv> 1   # Ed25519
 - 签名算法：algo=0x00 SM2（GB/T 32918.2，SM3+ZA 默认 ID `1234567812345678`，
   raw r‖s 32+32 大端）；algo=0x01 Ed25519（raw 64B）。
 - 私钥**只存签名服务器**（chmod 600）；内核只持公钥证书表
-  （`sig::ly_cert_add`，8 槽，SM2 轨 + Ed25519 轨各若干）。
-- 装载门：`exec::ly_exec_lyx` → 双轨真验签 → 失败拒绝（Bad 永不放行）。
+  （`ly_cert_add`，8 槽，SM2 轨 + Ed25519 轨各若干）。
+- 装载门：`ly_exec_lyx` → 双轨真验签 → 失败拒绝（Bad 永不放行）。
 
 **地址模型契约（ring3 高区，smoke-82 定案）**：
 - 链接基址 **0** + 应用级 `relocation-model=pic`（`examples/<app>/.cargo/config.toml`）：
@@ -72,11 +74,11 @@ SDK 仅用 `ly_open/ly_read/ly_write/ly_close/ly_exit`，运行时读 `/etc/apps
 进内核镜像 → 开机 `lyx_tips_selftest()` 装载执行。冒烟断言（双锚点）
 `selftest PROCESS started tid=10` → `exit(0x2A)`（ring3 自检同源 hello）+
 `play-tips PROCESS started tid=11` → `exit(0x54)`。**新预装应用照此三步接**
-（源码 / 签名镜像 / `src/exec/mod.rs` 装载入口），验证通过后进冒烟基线断言表。
+（源码 / 签名镜像 / 应用装载器装载入口），验证通过后进冒烟基线断言表。
 
 ### 1.2 原生应用系统调用（自有 API）
 
-见 `sdk/src/lib.rs`（syscall 包装：exit / serial / vfs 读写…）。
+见 SDK syscall 包装模块（exit / serial / vfs 读写…）。
 - 调用约定：`int 0x80`，rax=nr，rdi/rsi/rdx=参数；`ly_exit(code)` 必须
   `sc3(5, code, 0, 0)` 显式传退出码（sc0(5) 会丢参 → 内核日志 `exit(0x0)`）。
 - 指针参数校验：内核 `user_ptr` 放行 `p < 0x4000_0000`（legacy 低内存身份映射）
@@ -86,7 +88,7 @@ SDK 仅用 `ly_open/ly_read/ly_write/ly_close/ly_exit`，运行时读 `/etc/apps
 ### 1.3 打包为瞬应用（编译产物入口）
 
 编译型语言进瞬应用：把 `main.lyx` 作为包内资源，manifest `entry = "bin:main.lyx"`。
-- 装载：`lyap::lyap_launch_bin` → 读 `/sandbox/<app>/main.lyx` → `exec::ly_exec_lyx`
+- 装载：`lyap::lyap_launch_bin` → 读 `/sandbox/<app>/main.lyx` → `ly_exec_lyx`
   （与原生应用同一装载器、同一双轨验签）；
 - 分发：ShanRun 启动时 `lyap::lyap_launch` 自动按 `main.lyx` 优先 → 否则 `main.sl`；
 - 预编译：瞬应用允许预编译产物提速（同 bin: 路径）。
@@ -124,7 +126,7 @@ SDK 仅用 `ly_open/ly_read/ly_write/ly_close/ly_exit`，运行时读 `/etc/apps
 | 2 验签参数 | App id（dev id）+ algo（左/右切换 SM2/Ed25519） |
 | 3 原生工具链 | 原生应用（.lyx）构建/签名/安装指引；dev id + algo 同页切换 |
 
-- 打包门：`Pack` 需 `auth::auth_is_developer()`（userinfo.level>=100）；
+- 打包门：`Pack` 需 `auth_is_developer()`（userinfo.level>=100）；
 - 原生应用：`tools/lyx_build_app.ps1`（宿主构建）+ 服务器签名 → 安装/打包。
 
 ## 4. 验签体系（`docs/SIGNING_GUIDE.md`）
@@ -144,7 +146,7 @@ SDK 仅用 `ly_open/ly_read/ly_write/ly_close/ly_exit`，运行时读 `/etc/apps
 
 ### 5.2 软件库配置（用户提供下载地址）
 
-软件库默认配置在 `docs/APP_STORE.md`（尚无该文件时以本节约定为准），
+软件库配置以本节约定为准，
 配置点仅一处：
 
 ```
@@ -154,7 +156,7 @@ tools/app_store.conf（或 /etc/apps.conf 同源）
 base_url = <用户提供的下载地址，替换此行>
 ```
 
-- 用户给出下载地址后，把它替换到上面 `base_url`（同时写入 `docs/APP_STORE.md` 说明）；
+- 用户给出下载地址后，把它替换到上面 `base_url`；
 - 商店拉取目录页 `index.json`（字段：name/version/entry/bin|shan/url/algo/dev_id）→
   校验 → 下载 `.lyap`/`.lyx` → 验签 → 安装；
 - **未提供地址前商店显示"软件库未配置"**，不编默认值。
@@ -176,11 +178,11 @@ base_url = <用户提供的下载地址，替换此行>
 
 ```
 cargo build --release                          # 构建（0 warning 门禁）
-F:\qemu\qemu-system-x86_64.exe -kernel target\x86_64-unknown-none\release\lysor-os ^
-  -m 256 -smp 4 -no-reboot -drive file=tools\disk.img,format=raw,if=ide,index=0 ^
+qemu-system-x86_64 -kernel target/x86_64-unknown-none/release/lysor-os ^
+  -m 256 -smp 4 -no-reboot -drive file=tools/disk.img,format=raw,if=ide,index=0 ^
   -device e1000,netdev=n0 -netdev user,id=n0 -display none ^
-  -serial file:logs\smoke.log -monitor none    # 冒烟（串口日志）
-python tools/sign_lyx.py in.lyx out.lyx priv.pem 0   # SM2 签名
-python tools/sign_lyap.py in.lyap out.lyap priv.pem 1 # Ed25519 签名
+  -serial file:logs/smoke.log -monitor none    # 冒烟（串口日志）
+python tools/sign_lyx.py in.lyx out.lyx <private-key> 0   # SM2 签名
+python tools/sign_lyap.py in.lyap out.lyap <private-key> 1 # Ed25519 签名
 python tools/shan_pack.py main.sl out.lyap appname    # 本机打包未签名瞬应用
 ```

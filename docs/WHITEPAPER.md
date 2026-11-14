@@ -1,5 +1,7 @@
 # LYSOR OS 凌霄 白皮书
 
+> 语言：中文 · [English](en/WHITEPAPER.md)
+
 文档版本：wp-v1.1.0
 对应系统版本：LYSOR OS v0.2.0
 状态：Stable
@@ -44,7 +46,7 @@ LYSOR 的答案是自研**组件化混合内核（Componentized Hybrid Kernel）
   （userinfo.level≥100），验签参数页（SM2/Ed25519 切换 + dev id），原生应用
   工具链页（.lyx 构建→服务器签名→安装）；配套宿主工具链
   tools/sign_lyx.py / sign_lyap.py / shan_pack.py / lyx_build_app.ps1；
-- **原生应用 ring3 装载链**：签名 .lyx 经 exec::ly_exec_lyx 装载，syscall
+- **原生应用 ring3 装载链**：签名 .lyx 经 ly_exec_lyx 装载，syscall
   exit 自检（ring3 全链：签名→验签→建址→iretq→用户代码→syscall 退出→回收）；
 - **动画体验**：开机/关机动画短促非模态——只在真实加载阶段之间显示，加载完
   即被桌面覆盖，不阻塞用户（boot 阶段 spin 900K→10K，关机动画 6×20M→6×3M）；

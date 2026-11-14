@@ -1,5 +1,7 @@
 # LYSOR OS XML 布局规范（XMLUI_SPEC）
 
+> 语言：中文 · [English](en/XMLUI_SPEC.md)
+
 瞬应用（.lyap）使用 XML 文件声明式描述界面布局，由 XMLUI 解析引擎渲染。布局文件放在 `.lyap` 包内的 `/layout/main.xml`。
 
 ## 1. 标签

@@ -43,7 +43,7 @@
 | 内容 | 规则 |
 |------|------|
 | `*.pem` / `*.key` / `d.hex` / `*priv*` / `*.seed` | .gitignore 已列；commit 前 grep 复查 |
-| 私钥种子（out/dev-ed25519.seed 等） | 禁入任何仓，out/ 整体忽略 |
+| 私钥种子（`*.seed` 等） | 禁入任何仓，out/ 整体忽略 |
 | 真实 dev id / 内部域名 / 内部 API 端点 | 文档用占位符，代码用常量引用外部配置 |
 | 已签名应用二进制（embed/*.lyx） | 主仓保留，public 无 embed/ 目录 |
 | diag / TEMP-DIAG 日志代码 | 合并前移除或留桩标记 |

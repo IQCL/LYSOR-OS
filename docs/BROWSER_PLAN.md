@@ -4,8 +4,7 @@
 > 禁拉几百 GB 内核）；**协议筛选**（不因使用开源项目导致整个系统强制开源）；
 > **全部 API 替换为自有**（无兼容层）。
 >
-> 配套：`system.md`（本机 OAuth2 8087 接口约定）、`docs/DEVELOPER_GUIDE.md`、
-> `docs/reference/oauth2.md`。
+> 配套：内部接口设计记录（本机 OAuth2 代理约定）、`docs/DEVELOPER_GUIDE.md`。
 
 ## 1. 约束
 
@@ -30,7 +29,7 @@
 │  备选：MiniJS(MIT) / deno_core(MIT)             │
 ├─────────────────────────────────────────────────┤
 │ HTTP/1.1 客户端（net 栈 TCP 之上自研，TLS 可选）│
-│ OAuth2 本机代理（127.0.0.1:8087，system.md）    │
+│ OAuth2 本机代理（内部接口，不公开地址）        │
 └─────────────────────────────────────────────────┘
 ```
 
@@ -40,7 +39,7 @@
 |------|------|------|
 | HTML 解析 | 自研标签树（DOM 子集） | 无依赖；只有块/行/文本/图片/链接等核心标签 |
 | CSS 布局 | 自研盒模型子集 | block/inline/flex 基础；避第三方 CSS 引擎 |
-| 文本渲染 | 现有 `font::font_render` + `gfx::ly_gfx_text_sz` | 已内建 TrueType 光栅化 |
+| 文本渲染 | 现有矢量字体渲染 + `ly_gfx_text_sz` | 已内建 TrueType 光栅化 |
 | 图片 | 本机 /sandbox 资源 + R2 缓存下载 | 复用 vfs + gfx blit |
 | 绘制 | `wm::ly_wm_*` / `gfx::ly_gfx_*` | 自有图形栈，脏矩形重绘 |
 
@@ -67,7 +66,7 @@
 
 ## 5. HTTP/1.1 客户端（自有）
 
-- net 栈已有 TCP（`src/net/`）；补 HTTP/1.1 解析（请求行/头/块体/分块）；
+- net 栈已有 TCP（net 子系统）；补 HTTP/1.1 解析（请求行/头/块体/分块）；
 - **TLS 已实现**：M8 内核 TLS 1.2 客户端（ECDHE-RSA-AES128-GCM-SHA256）端到端闭环，
   冒烟 `tls: E2E OK bytes=175` 通过；浏览器 https:// 接线（替换 TLS_HTML 占位页、
   证书加载 `/etc/tls/`）为下一步；
@@ -79,12 +78,12 @@
 - 标签页栏（居中逻辑同任务栏）、地址栏、前进/后退、书签、下载页；
 - 交互：地址栏 Enter 导航；Ctrl+T 新标签（后续）；右键菜单复用桌面实现。
 
-## 7. OAuth2 接线（system.md 8087）
+## 7. OAuth2 接线（本机代理）
 
 1. 地址栏访问 IQCL 登录页 → 浏览器识别 `iqcl.cn` 授权域 →
-   请求本机 `127.0.0.1:8087/oauth2/device`；
+   请求本机 OAuth2 代理的设备码接口；
 2. 本地显示 user_code + verification_uri（www.iqcl.cn 输入 user_code）；
-3. `GET /oauth2/poll` 轮询 → success → 会话注入 auth（`auth::auth_iqcl_start`
+3. `GET /oauth2/poll` 轮询 → success → 会话注入（会话启动接口
    已实现设备码/轮询/userinfo）；
 4. 开发者判定生效（`userinfo.level >= 100` → `auth_is_developer()` → Shan IDE Pack 解锁）。
 
@@ -92,14 +91,14 @@
 
 | M | 内容 | 验收 | 状态 |
 |---|------|------|------|
-| M1 | HTTP/1.1 客户端（解析+连接复用） | 能拉取本地/内网页面文本 | ✅ 已实现（`src/net/http.rs`：GET/POST、Content-Length+chunked、重定向、JSON 解析） |
-| M2 | HTML 标签树 + 文本布局 + 链接 | 能打开本地 .ly 文档页 | ✅ 已实现（`src/apps/html.rs`：单遍流式布局，标签子集，实体解码，链接区域） |
-| M3 | 浏览器窗口 UI（地址栏/标签页） | 标签页切换不闪屏（脏矩形） | ✅ 已实现（`src/apps/mod.rs` Browser：地址栏编辑/回车导航/点击链接/滚动/状态栏） |
+| M1 | HTTP/1.1 客户端（解析+连接复用） | 能拉取本地/内网页面文本 | ✅ 已实现（net 栈 HTTP 客户端：GET/POST、Content-Length+chunked、重定向、JSON 解析） |
+| M2 | HTML 标签树 + 文本布局 + 链接 | 能打开本地 .ly 文档页 | ✅ 已实现（浏览器 HTML 渲染：单遍流式布局，标签子集，实体解码，链接区域） |
+| M3 | 浏览器窗口 UI（地址栏/标签页） | 标签页切换不闪屏（脏矩形） | ✅ 已实现（Browser 应用：地址栏编辑/回车导航/点击链接/滚动/状态栏） |
 | M4 | CSS 子集 + 图片 + 滚动 | 简单页面完整渲染 | 🔶 部分完成：inline style（color:#RRGGBB + text-align:center/right）+ `<style>body{color:#..}` 全局前景色 + `<img>`→[IMG] 占位 + 滚动已实现；真实图片解码待后续 |
-| M5 | boa 引擎接入（JS 执行） | 页面脚本运行 + 瞬应用 JS 支持 | 🔶 骨架完成：`<script>` 内容收集 + `run_page_script` 用瞬语言解释器（`shan::ly_shan_run_str`）执行；boa_engine（MIT+Apache-2.0）正式引擎待接入 |
-| M6 | OAuth2 8087 接线 | 完成一次设备码授权，level 显示 | 🔶 部分：`browser_csp()` 按 scheme 白名单（ly://=111 / http,https://=001）+ CSP 默认策略已生效；8087 本机代理未实现 |
-| M7 | TLS + 缓存 + 书签 | 正式可用 | 🔶 TLS 客户端已实现（见 M8）；缓存/书签待规划（`browser_navigate` 对 https:// 已返回 TLS 占位页，待浏览器接线 TLS 客户端） |
-| M8 | HTTPS/TLS 客户端 + 证书 | QEMU 内 https:// 页面可用 | ✅ **已实现（内核侧闭环）**：TLS 1.2（ECDHE-RSA-AES128-GCM-SHA256，RSA-SHA256 验签 → PRF 派钥 → GCM 记录 AEAD），冒烟验收 `tls: E2E OK bytes=175` 通过（服务器纯 python 权威实现对拍）。实现：`src/net/tls.rs` + `src/crypto/{rsa,sha256,aes}.rs`；X.509 证书链验签已含（RSA 验签）；浏览器 https:// 接线待下一步（TLS_HTML 占位页替换） |
+| M5 | boa 引擎接入（JS 执行） | 页面脚本运行 + 瞬应用 JS 支持 | 🔶 骨架完成：`<script>` 内容收集 + 页面脚本经瞬语言解释器（`ly_shan_run_str`）执行；boa_engine（MIT+Apache-2.0）正式引擎待接入 |
+| M6 | OAuth2 本机代理接线 | 完成一次设备码授权，level 显示 | 🔶 部分：CSP 按 scheme 白名单（ly://=111 / http,https://=001）+ CSP 默认策略已生效；本机代理未实现 |
+| M7 | TLS + 缓存 + 书签 | 正式可用 | 🔶 TLS 客户端已实现（见 M8）；缓存/书签待规划（浏览器导航对 https:// 已返回 TLS 占位页，待浏览器接线 TLS 客户端） |
+| M8 | HTTPS/TLS 客户端 + 证书 | QEMU 内 https:// 页面可用 | ✅ **已实现（内核侧闭环）**：TLS 1.2（ECDHE-RSA-AES128-GCM-SHA256，RSA-SHA256 验签 → PRF 派钥 → GCM 记录 AEAD），冒烟验收 `tls: E2E OK bytes=175` 通过（服务器纯 python 权威实现对拍）。实现：内核 TLS 客户端 + crypto 组件（rsa/sha256/aes）；X.509 证书链验签已含（RSA 验签）；浏览器 https:// 接线待下一步（TLS_HTML 占位页替换） |
 
 ## 9. 风险与红线
 

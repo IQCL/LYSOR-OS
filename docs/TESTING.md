@@ -1,19 +1,21 @@
 # LYSOR OS — 构建与验证测试文档
 
+> 语言：中文 · [English](en/TESTING.md)
+
 > 与代码同步维护（v0.2.0）。验证以**冒烟日志断言**为收口标准：
 > 内核串口日志中出现指定断言行即通过，不依赖人工目测。
 
 ## 1. 构建前置
 
 - Rust stable toolchain（`rustup`）+ `x86_64-unknown-none` target + `rust-lld`。
-- QEMU（官方版 `qemu-system-x86_64`，本机 `F:\qemu\qemu-system-x86_64.exe`）。
+- QEMU（官方版 `qemu-system-x86_64`）。
 - cargo 不在 PATH 时用全路径：`& "$env:USERPROFILE\.cargo\bin\cargo.exe"`。
 - python 沙箱路径（无密码库；TLS 服务器用纯 python 实现）。
 
 ## 2. 构建
 
 ```powershell
-cd "F:\lysor os"
+cd <repo-root>
 & "$env:USERPROFILE\.cargo\bin\cargo.exe" build --release
 ```
 
@@ -24,8 +26,8 @@ cd "F:\lysor os"
 
 ```powershell
 # 一键冒烟：QMP 探针 + 自动起 127.0.0.1:18443 python TLS 服务器
-& "F:\lysor os\tools\run-smoke.ps1"          # 默认 78s 窗口
-& "F:\lysor os\tools\run-smoke.ps1" -WaitSec 300   # 长窗口（TCG 下 Ed25519 大数验签慢）
+& "tools/run-smoke.ps1"          # 默认 78s 窗口
+& "tools/run-smoke.ps1" -WaitSec 300   # 长窗口（TCG 下 Ed25519 大数验签慢）
 ```
 
 日志：`logs\smoke-N.log`（内核串口）+ `logs\tls_srv.smoke.out`（TLS 服务器权威输出）。
@@ -48,7 +50,7 @@ cd "F:\lysor os"
 ## 5. 手动 TLS 对拍（无 QMP）
 
 ```powershell
-& "F:\lysor os\tools\run-manual-tls.ps1"     # 120s 无探针；日志 logs/manual-tls.log
+& "tools/run-manual-tls.ps1"     # 120s 无探针；日志 logs/manual-tls.log
 ```
 
 权威服务器参考实现 `tools/tls_server.py`（纯 python：AES-FIPS 197 / GCM-NIST SP 800-38D /
@@ -67,7 +69,7 @@ TLS 1.2 记录层），打印 `SEND-PROTECTED`/`RECV-PROTECTED` 与内核对拍�
 | 应用 | .lyx ring3 真进程 + .lyap 瞬应用 + 三态验签门 | PASS |
 | 桌面 | 窗口/任务栏/开始菜单/动画（短促非模态） | PASS |
 | 浏览器 | 轻量自研渲染 + CSS 子集 + CSP；TLS 接线为下一步 | 🔶 部分 |
-| OAuth2 | 设备码/轮询/userinfo 会话；8087 本机代理待实现 | 🔶 部分 |
+| OAuth2 | 设备码/轮询/userinfo 会话；`<local-oauth-proxy>` 本机代理待实现 | 🔶 部分 |
 
 ## 7. 已知未实现（与白皮书/ROADMAP 一致）
 

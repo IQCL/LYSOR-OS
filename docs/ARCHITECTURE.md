@@ -1,5 +1,7 @@
 # LYSOR OS 系统架构
 
+> 语言：中文 · [English](en/ARCHITECTURE.md)
+
 ## 分层总览（微内核红线）
 
 ```
@@ -9,8 +11,8 @@
 │   全部通过 gfx KC 调用图形，不直接碰帧缓冲               │
 ├────────────────────────────────────────────────────────┤
 │ KC（kcomponent）＝可选内核组件，驻内核共享内存           │
-│   lycomp_gfx（图形子系统：渲染唯一出口）                 │
-│   lycomp_crypto（国密双轨 + Ed25519，可选）              │
+│   图形组件（图形子系统：渲染唯一出口）                 │
+│   密码组件（国密双轨 + Ed25519，可选）              │
 │   私有动态栈 + 独立故障域 + 策略启用/禁止（下次重启生效）│
 │   禁止热插拔；错误策略：捕获→禁用→重启 loader→持久化    │
 ├────────────────────────────────────────────────────────┤
@@ -32,8 +34,8 @@
 
 | 组件 | slot | 内容 |
 |------|------|------|
-| lycomp_crypto | 0 | 国密 SM2/SM3/SM4（优先）+ Ed25519 双轨，自检 + tamper reject |
-| lycomp_gfx | 1 | 图形子系统：16 项 API（clear/fill/text/rect/rrect/line/pixel/wallpaper/blit…），桌面/窗口/应用唯一的图形出口 |
+| 密码组件 | 0 | 国密 SM2/SM3/SM4（优先）+ Ed25519 双轨，自检 + tamper reject |
+| 图形组件 | 1 | 图形子系统：16 项 API（clear/fill/text/rect/rrect/line/pixel/wallpaper/blit…），桌面/窗口/应用唯一的图形出口 |
 
 ### KC 故障隔离与错误策略
 
@@ -52,6 +54,8 @@
 
 ## 用户态/外壳层
 
+> 目标分层：下表服务均为用户态/受信外壳进程，应用进程 ring3 独立地址空间。当前版本外壳与内置应用仍随内核镜像链接，正按"阶段 A 补齐用户态 GUI 调用面 → 阶段 B 应用逐个迁出为签名包 → 阶段 C 内核瘦身"的路线迁移（见下"预装与打包策略"与"已知边界"）。
+
 | 服务 | 模块 |
 |------|------|
 | 桌面外壳 shell | desktop（任务栏/开始菜单/右键菜单/动画/电源，真输入路由） |
@@ -60,43 +64,49 @@
 | 终端 | tty（真命令集：ls/cd/pwd/cat/mkdir/rm/run/ps/kcmd/echo/date/…） |
 | 组件签名 | sig（SM2 国密轨 + Ed25519 双轨验证） |
 
+### 预装与打包策略
+
+- **小而重要**的应用（轻量工具类）以**签名应用包**形式随系统镜像的应用分区分发，随镜像一起出厂；它们仍是用户态程序，不作为内核代码编译进内核基座。
+- **大型、低频**的应用首次使用时由商店从服务器现场拉取，经安装门验签、权限二次确认后写入应用目录并登记；安装逻辑（下载→验签→拷贝→登记权限→失败回滚）始终保留。
+- 内核基座与 KC 不承载应用业务逻辑；应用图标、壁纸、字体子集等素材随各自应用包或独立资源包分发，不编入内核 ELF。
+
 ## 图形调用链（唯一出口原则）
 
 ```
-应用/桌面 → crate::gfx::ly_gfx_*(转发) → ly_kcomp_invoke(slot, idx, regs)
-         → lycomp_gfx（KC 私有栈）→ 栅格化/绘制 → FB
+应用/桌面 → gfx 图形 API（转发）→ 内核组件调用（slot, idx, regs）
+         → 图形组件（私有栈）→ 栅格化/绘制 → FB
 ```
 
 应用与桌面**禁止**直接写帧缓冲；壁纸绘制也统一走 gfx（`blit_wallpaper_at` 已在 KC 侧）。
 
 ## 真数据链路（无桩）
 
-- 任务管理器 ← `sched::ly_sched_list`（真 TCB 表 + 真 tick 数）
-- 设置 Storage ← `lfs::ly_lfs_stats`（真 superblock 用量）
+- 任务管理器 ← `ly_sched_list`（真 TCB 表 + 真 tick 数）
+- 设置 Storage ← `ly_lfs_stats`（真 superblock 用量）
 - 注册表编辑器 ← LFS `/registry/...` 真目录树
-- 文件管理器 ← `vfs::ly_vfs_list` 真目录遍历
+- 文件管理器 ← `ly_vfs_list` 真目录遍历
 - 时钟 ← CMOS RTC（0x70/0x71，BCD+世纪寄存器），40px 矢量字
-- 终端 ← `tty::ly_term_exec` 真命令执行 + serial 捕获钩子回显
+- 终端 ← `ly_term_exec` 真命令执行 + serial 捕获钩子回显
 
-## 素材资产（用户提供，脚本直转禁 OCR）
+## 素材资产
 
-- `assets::logo.rs` ← `path2.png`（用户光栅化，透明 + LANCZOS 96×96）
-- `assets::wallpaper_landscape.bin` / `wallpaper_portrait.bin` ← 用户两张壁纸（cover-crop RGB888）
-- 字体：`assets\LXGWWenKai-Regular.ttf`（SIL OFL 1.1 开源无版权风险，37136 glyphs，cmap4+cmap12 全 UTF-8）
+- 品牌图标与壁纸由用户提供，经脚本直接栅格化转换（透明通道 + 等比 cover-crop，RGB888），不经 OCR；
+- 字体：内嵌 SIL OFL 1.1 开源矢量字体，cmap4+cmap12 全 UTF-8 覆盖，中文为一等渲染公民。
 
 ## 文档索引
 
-- `GUI_DEV_GUIDE.md`：渲染/动画接入指南
+- `APP_DEV_GUIDE.md`：应用开发与渲染/动画接入指南
 - `WM_API.md`：窗口管理器 API
 - `XMLUI_SPEC.md`：声明式 UI 规范
-- `LFS_SPEC.md`：日志文件系统格式
+- `LFS_SPEC.md`：轻量文件系统格式（无日志机制）
 - `LYAP_MANIFEST.md`：瞬时应用包格式
 - `TESTING.md`：验证流程与 boot 锚点
 
 ## 已知边界（诚实声明）
 
 - 网络：e1000 驱动 + ARP/IPv4/ICMP/UDP/DNS/TCP/HTTP 客户端 + **TLS 1.2 客户端**（冒烟 `tls: E2E OK bytes=175` 通过）；DHCP/TCP 服务端监听/浏览器 https 接线待实现
-- `exec::ly_exec_lyx` 已是 ring 3 真进程（独立地址空间 + CR3 切换 + 逐帧回收），非内核上下文直跑
+- `ly_exec_lyx` 已是 ring 3 真进程（独立地址空间 + CR3 切换 + 逐帧回收），非内核上下文直跑
 - 内核态/用户态地址空间分离、SMP 4 核实测已实现（详见 ROADMAP.md）
 - init/auth/cgroup/cron/ntp/dbus/pm/udev 为框架日志（ready/starting）
 - 鼠标点击/拖动路径代码已落（hit_test/DRAG_WIN），QEMU 无 display 下 HMP 鼠标注入不产生 aux 字节（环境限制），仅键盘路径实证；真机路径待验证
+- **分层迁移进度（诚实声明）**：ring3 原生进程装载器已可用（独立地址空间 + CR3 切换 + 逐帧回收），但面向用户态应用的开窗/绘制/输入调用面尚未开放；当前内置应用与外壳仍随内核镜像链接，待该调用面补齐后逐个迁出为镜像内置或服务器拉取的签名包，内核基座不随应用增多而膨胀。

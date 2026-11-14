@@ -1,8 +1,10 @@
 # LYSOR OS 软件签名操作指南（外部服务器版）
 
+> 语言：中文 · [English](en/SIGNING_GUIDE.md)
+
 > **适用对象**：在你的外部签名服务器上完成 `.lyx` 原生应用与 `.lyap` 瞬应用的签名与密钥管理。
 > **原则**：私钥**只存在于签名服务器**；内核、仓库、构建机永远只有公钥。
-> **代码现状**：验签链路全部为真实现（无桩）——`exec` 装载 `.lyx`、`lyap` 装载瞬应用包都强制走 `sig::ly_verify_lyx` → `crypto::ly_verify_sig`（SM2 国密优先 / Ed25519 双轨），无签名或验签失败**拒绝装载**。
+> **代码现状**：验签链路全部为真实现（无桩）——`exec` 装载 `.lyx`、`lyap` 装载瞬应用包都强制经过签名校验组件 → 密码组件验签（SM2 国密优先 / Ed25519 双轨），无签名或验签失败**拒绝装载**。
 
 ---
 
@@ -21,7 +23,7 @@
 
 - **trailer 固定 65 字节**：`algo`（1 字节）+ `sig64`（64 字节），位于文件**末尾**
 - 被签内容 = 文件去掉 trailer 后的**全部字节**（`image[0..len-65]`）
-- 装载器（`src/exec/mod.rs`）按 `algo` 在 `len-65` 处读取算法标识，`len-64..len` 读取签名
+- 装载器（应用装载器）按 `algo` 在 `len-65` 处读取算法标识，`len-64..len` 读取签名
 
 ### 1.2 瞬应用包 `.lyap`
 
@@ -35,7 +37,7 @@ manifest 头（`LyapManifest`，256 字节）内的签名区：
 
 - **被签内容 = manifest 前 160 字节**（magic/app_name/version/perms/entry/resource_count 全部覆盖）
 - 包内资源变更 → 重签整个 manifest；资源本身不单独签名，其完整性由 manifest.entry 与装载流程保证
-- 解析与验签实现：`src/lyap/mod.rs`（`lyap_parse` → magic 校验 → `sig::ly_verify_lyx(msg, 160, algo, sig64)`）
+- 解析与验签：瞬应用装载链（`lyap_parse` → magic 校验 → 签名校验组件按 160 字节、algo、sig64 验签）
 
 ### 1.3 算法标识字节
 
@@ -54,15 +56,15 @@ manifest 头（`LyapManifest`，256 字节）内的签名区：
 
 ```bash
 # 私钥（PEM，妥善离线保管）
-openssl ecparam -genkey -name SM2 -out lysor_dev_sm2_priv.pem
-chmod 600 lysor_dev_sm2_priv.pem
+openssl ecparam -genkey -name SM2 -out <sm2-private-key>
+chmod 600 <sm2-private-key>
 
 # 导出私钥原始标量 d（32 字节大端，HEX）——仅自存，绝不入内核/仓库
-openssl ec -in lysor_dev_sm2_priv.pem -text -noout | awk '/priv:/{f=1} f&&/:/{getline; while($0!~/pub:/){gsub(/:/," ");printf "%s",$0; getline}} f&&/pub:/{exit}' | tr -d ' ' > d.hex
+openssl ec -in <sm2-private-key> -text -noout | awk '/priv:/{f=1} f&&/:/{getline; while($0!~/pub:/){gsub(/:/," ");printf "%s",$0; getline}} f&&/pub:/{exit}' | tr -d ' ' > <scalar-hex>
 
 # 导出公钥（64 字节 x‖y 大端，HEX）——此值注册进内核证书表
-openssl ec -in lysor_dev_sm2_priv.pem -pubout -outform DER \
-  | tail -c 65 | tail -c 64 | xxd -p | tr -d '\n' > pub_xy.hex
+openssl ec -in <sm2-private-key> -pubout -outform DER \
+  | tail -c 65 | tail -c 64 | xxd -p | tr -d '\n' > <public-key-hex>
 ```
 
 - SM2 公钥 = 非压缩点 `04‖X‖Y` 去掉 `04` 前缀 = **64 字节 `x‖y`**
@@ -71,12 +73,12 @@ openssl ec -in lysor_dev_sm2_priv.pem -pubout -outform DER \
 ### 2.2 Ed25519（备用轨）
 
 ```bash
-openssl genpkey -algorithm ed25519 -out lysor_dev_ed_priv.pem
-chmod 600 lysor_dev_ed_priv.pem
+openssl genpkey -algorithm ed25519 -out <ed25519-private-key>
+chmod 600 <ed25519-private-key>
 
 # 公钥原始 32 字节（HEX）——注册进内核证书表 key64[..32]
-openssl pkey -in lysor_dev_ed_priv.pem -pubout -outform DER \
-  | tail -c 32 | xxd -p | tr -d '\n' > ed_pub.hex
+openssl pkey -in <ed25519-private-key> -pubout -outform DER \
+  | tail -c 32 | xxd -p | tr -d '\n' > <public-key-hex>
 ```
 
 ---
@@ -87,7 +89,7 @@ openssl pkey -in lysor_dev_ed_priv.pem -pubout -outform DER \
 
 ```bash
 # 被签内容 payload.bin = .lyx 去尾 65 字节（或 .lyap manifest 前 160 字节）
-openssl pkeyutl -sign -inkey lysor_dev_ed_priv.pem -rawin -in payload.bin -out sig64.bin
+openssl pkeyutl -sign -inkey <ed25519-private-key> -rawin -in payload.bin -out sig64.bin
 # sig64.bin = 64 字节 raw（R‖S），无需转换，直接嵌入 trailer
 ```
 
@@ -95,8 +97,8 @@ openssl pkeyutl -sign -inkey lysor_dev_ed_priv.pem -rawin -in payload.bin -out s
 
 ```bash
 # -rawin 对 SM2 密钥执行 GB/T 32918.2 签名（SM3 摘要 + 默认 ID 1234567812345678，
-# 与内核 sm2.rs 的 za() 完全一致）
-openssl pkeyutl -sign -inkey lysor_dev_sm2_priv.pem -rawin -in payload.bin -out sig.der
+# 与内核 SM2 ZA 计算完全一致）
+openssl pkeyutl -sign -inkey <sm2-private-key> -rawin -in payload.bin -out sig.der
 ```
 
 OpenSSL 输出为 DER 编码 `ECDSA-Sig-Value { r INTEGER, s INTEGER }`，需转成 64 字节 raw `r‖s`（各 32 字节大端，左侧补零）。用下面的脚本一步到位。
@@ -165,7 +167,7 @@ import subprocess, sys
 # —— 复用 sign_lyx.py 的 sm2_sign_raw / ed_sign_raw（同目录 import 或复制）——
 from sign_lyx import sm2_sign_raw, ed_sign_raw
 
-LYAP_SIGNED_LEN = 160      # 被 manifest 签名覆盖的字节数（src/lyap/mod.rs）
+LYAP_SIGNED_LEN = 160      # 被 manifest 签名覆盖的字节数
 ALGO_OFF = 0xA0            # 160
 SIG_OFF  = 0xA1            # 161
 
@@ -192,9 +194,9 @@ if __name__ == "__main__":
 
 ```bash
 # 提取 payload 后用公钥自验（Ed25519 示例）
-openssl pkeyutl -verify -inkey lysor_dev_ed_pub.pem -pubin -rawin \
+openssl pkeyutl -verify -inkey <public-key-hex> -pubin -rawin \
     -in payload.bin -sigfile sig64.bin
-# SM2 同理：-inkey sm2_pub.pem -pubin -rawin
+# SM2 同理：-inkey <public-key-hex> -pubin -rawin
 ```
 
 ---
@@ -203,20 +205,20 @@ openssl pkeyutl -verify -inkey lysor_dev_ed_pub.pem -pubin -rawin \
 
 签名服务器只产出带签文件；**内核必须先有你开发者的公钥证书**，否则一切验签都拒绝（证书表为空 = 全拒）。
 
-### 5.1 注册 API（`src/sig/mod.rs`）
+### 5.1 注册 API（签名校验组件）
 
 ```rust
 /// dev_id 任意 16 字节内标识；algo=0 SM2 / 1 Ed25519；
 /// key64：SM2 轨填 64B x‖y；Ed25519 轨填 32B 公钥（放在 key64[..32]，后 32B 置零）。
-sig::ly_cert_add(b"LYSOR-DEV-0001\0\0", crypto::ALGO_SM2, &pub_xy_64b)?;
+ly_cert_add(b"<dev-id>\0\0\0\0", ALGO_SM2, &pub_xy_64b)?;
 
 /// 吊销（泄露/轮换时）：
-sig::ly_cert_revoke(slot_idx)?;
+ly_cert_revoke(slot_idx)?;
 ```
 
 ### 5.2 注册位置
 
-- 内置开发者证书在 `sig::ly_pkg_sig_init()`（`src/sig/mod.rs`）中注册，随内核启动生效
+- 内置开发者证书在签名校验组件初始化时注册，随内核启动生效
 - 证书表 **8 槽**（`MAX_CERTS = 8`），满了会返回 `Err("cert store full")`
 - 换新密钥：新增 `ly_cert_add` + 吊销旧槽，重新编译发布内核
 
@@ -226,7 +228,7 @@ sig::ly_cert_revoke(slot_idx)?;
 
 | 项 | 内核实现 | 服务器端对应 | 不一致的后果 |
 |----|----------|--------------|--------------|
-| SM2 ZA 的 ID | `1234567812345678`（sm2.rs `za()`） | OpenSSL 默认 ID（3.x 相同） | 验签必败 |
+| SM2 ZA 的 ID | `1234567812345678`（内核 SM2 ZA 计算） | OpenSSL 默认 ID（3.x 相同） | 验签必败 |
 | SM2 签名格式 | raw `r‖s` 各 32B 大端 | OpenSSL 输出 DER | 必须转换（§4.1） |
 | SM2 摘要 | SM3 + ZA，`e = SM3(ZA‖msg)` | `pkeyutl -rawin` 自动 | 不要用 `dgst -sm3` 裸摘要 |
 | Ed25519 | RFC 8032 标准 | 标准 raw 64B | 直接可用 |
@@ -243,7 +245,7 @@ sig::ly_cert_revoke(slot_idx)?;
 1. **私钥只存在签名服务器**：内核源码、公开仓库、构建机、CI 全程无私钥
 2. `.gitignore` 永久排除：`*.pem`、`*.key`、`d.hex`、`*priv*`
 3. 私钥文件 `chmod 600`，服务器磁盘加密，操作留审计日志
-4. **签名必须在外部服务器完成**——内核里 `sm2_sign`/`ed_sign` 仅用于启动自检（签名→验签回路），不用于生产签发
+4. **签名必须在外部服务器完成**——内核内签名/验签回路仅用于启动自检（签名→验签回路），不用于生产签发
 5. 轮换：新证书 `ly_cert_add` → 新版本全部用新钥签 → 旧槽 `ly_cert_revoke`
 6. 泄露应急：立即 `ly_cert_revoke`（重启生效）+ 服务器换钥 + 全量重签
 7. 验签失败**永不降级放行**：装载器直接拒绝，无任何旁路
@@ -265,9 +267,9 @@ sign_lyx.py / sign_lyap.py
 服务器自验（pkeyutl -verify）
       │
 分发 out.lyx / out.lyap  ──────────→  装载时：
-                                       exec/lyap → sig::ly_verify_lyx
+                                       exec/lyap → 签名校验组件
                                        → 遍历证书表(未吊销+algo匹配)
-                                       → crypto::ly_verify_sig
+                                       → 密码组件验签
                                        → 通过装载 / 失败拒绝+审计
 ```
 
@@ -288,7 +290,7 @@ sign_lyx.py / sign_lyap.py
 - **方案 A（默认）**：开发者账号 `level` 置 ≥ 100（`LY_DEV_LEVEL` 编译期常量，当前 100）；`userinfo` 返回 `level`，OS 端比较即可；
 - **方案 B（备选）**：维护后台开发者名单，`userinfo` 按名单把 `level` 组装为 ≥ 100 返回；两案 OS 端逻辑不变。
 
-### 9.3 防滥用（照抄 oauth2.md 安全建议）
+### 9.3 防滥用（参照 OAuth2 安全建议）
 
 - 设备码 10 分钟时效（`expires_in` 收紧为 600s）；
 - 会话可在皮肤站后台吊销（吊销后 OS 端下次轮询得 `access_denied`，清除本地会话回登录屏）；
@@ -314,7 +316,7 @@ python sign_lyx.py in.lykc out.lykc priv.pem 0     # SM2 轨（默认内核证�
 python sign_lyx.py in.lykc out.lykc priv.pem 1     # Ed25519 备用轨
 ```
 
-- **吊销即拒绝**：签名驱动装载强制 `sig::ly_verify_lyx`（fail-closed），证书吊销（§5.1 `ly_cert_revoke`）后该驱动立即拒载，无需改驱动本身；
+- **吊销即拒绝**：签名驱动装载强制走签名校验组件（fail-closed），证书吊销（§5.1 `ly_cert_revoke`）后该驱动立即拒载，无需改驱动本身；
 - **KC/.lykc 路径无 allow_unsigned 开关**：无签名 / 验签失败 / ABI 不符一律 `Err`，串口审计 + 装载界面直接报错（与内核组件装载口径一致）；
 - 示例驱动走读见公开仓蓝皮书 `DRIVER_SPEC.md`。
 

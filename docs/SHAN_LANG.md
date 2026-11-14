@@ -2,7 +2,7 @@
 
 > 瞬应用 = 小程序语义：点开即用、无需安装、最多预编译。
 > 瞬语言是 LYSOR OS 的**解释型**应用语言，类 Python 子集，由内核内建
-> tree-walk 解释器（`src/shan/mod.rs`）直接执行，**无编译步骤、无依赖安装**。
+> tree-walk 解释器直接执行，**无编译步骤、无依赖安装**。
 > 解释器为 no_std 真实现：固定缓冲、无堆分配、步数上限防死循环。
 
 ## 1. 设计目标
@@ -63,7 +63,7 @@
 ## 4.1 原生图形化 draw API（直接对接图形 API）
 
 瞬应用是图形化系统的一等公民：draw 系列内建**直写 256×192 画布**
-（`src/shan/mod.rs` SHAN_CANVAS，RGBA），窗口渲染时 blit 上屏。
+（解释器画布 SHAN_CANVAS，RGBA），窗口渲染时 blit 上屏。
 **不依赖任何第三方注解库**；`print` 文本输出保留在窗口输出区。
 括号可选：`cls 10,12,16;` 与 `cls(10,12,16);` 等价。
 
@@ -73,7 +73,7 @@
 | `px(x,y,r,g,b)` | 单像素 |
 | `rect(x,y,w,h,r,g,b)` | 填充矩形 |
 | `line(x0,y0,x1,y1,r,g,b)` | 直线（Bresenham） |
-| `text(x,y,s,r,g,b)` | 文本（16px 字形，直连 font::font_render 灰度混合） |
+| `text(x,y,s,r,g,b)` | 文本（16px 字形，直连矢量字体渲染灰度混合） |
 
 示例（自检同源）：
 
@@ -118,13 +118,13 @@ print fib(7);          # -> 13
 瞬应用以 `.lyap` 分发（`docs/LYAP_MANIFEST.md` v2）：
 
 - manifest `entry` 字段：
-  - `shan:main.sl` → 装载时提取 `/sandbox/<app>/main.sl` → `shan::ly_shan_run` 解释执行；
-  - `bin:main.lyx` → 装载时提取 `/sandbox/<app>/main.lyx` → `exec::ly_exec_lyx`
+  - `shan:main.sl` → 装载时提取 `/sandbox/<app>/main.sl` → `ly_shan_run` 解释执行；
+  - `bin:main.lyx` → 装载时提取 `/sandbox/<app>/main.lyx` → `ly_exec_lyx`
     （编译型语言产物，双轨验签，同一装载器）。
 - 统一启动 `lyap::lyap_launch(app, out)`：`main.lyx` 存在 → 装载；否则 `main.sl` → 解释。
 - 签名仍为 manifest 前 160 字节双轨真验签（SM2 国密优先 / Ed25519 备用）；
   `algo=0xFF` 未签名仅限开发者会话放行；验签失败（Bad）任何情况拒装。
-- 私钥只存外部签名服务器；内核只有公钥证书表（`sig::ly_cert_add`，8 槽）。
+- 私钥只存外部签名服务器；内核只有公钥证书表（`ly_cert_add`，8 槽）。
 
 ## 8. 内核 API（供 IDE / 装载器使用）
 

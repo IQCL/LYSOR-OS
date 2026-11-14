@@ -1,5 +1,7 @@
 # LYSOR OS 窗口管理 API（WM_API）
 
+> 语言：中文 · [English](en/WM_API.md)
+
 `ly_wm` 提供窗口生命周期、输入事件分发与窗口内绘图原语。绘图全部转发 GFX API（见 [GFX_API.md](GFX_API.md)），应用不直接碰帧缓冲。
 
 ## 1. 窗口生命周期

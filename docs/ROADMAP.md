@@ -1,5 +1,7 @@
 # LYSOR OS 开发路线图（2026-10-24 更新）
 
+> 语言：中文 · [English](en/ROADMAP.md)
+
 ## 已完成（全绿验证）
 
 ### Phase 1 — 内核基座 ✅
@@ -36,8 +38,8 @@
 - [x] 跨 boot 持久化验证（bootcount 递增 + 文件往返 + 目录完整）
 
 ### Phase 5 — 桌面体验重构 ✅（用户素材 + 实证闭环）
-- [x] 用户光栅化 logo `path2.png` → 透明 + LANCZOS → `src\assets\logo.rs`（禁 OCR、禁拆 shape）
-- [x] 横/竖壁纸 cover-crop → `src\assets\wallpaper_*.bin`
+- [x] 用户光栅化 logo `path2.png` → 透明 + LANCZOS → 嵌入图标资源（禁 OCR、禁拆 shape）
+- [x] 横/竖壁纸 cover-crop → 嵌入壁纸资源
 - [x] 开始菜单键盘导航（方向键 + Enter 打开应用，scan_sel 像素实证）
 - [x] 右键菜单 5 项（Terminal/Settings/Personalization/Power off/Restart）
 - [x] 关机链路实证：`sendkey alt-f4` 组合键 → ACPI S5 → 8042 fallback → QEMU 退出（boot78/85/90）
@@ -52,7 +54,7 @@
 - [ ] 浏览器 https 接线（TLS_HTML 占位页替换、/etc/tls 证书加载）、DHCP 自动获取、TCP 服务端监听、e1000 TX 描述符 DD 回写在非 tag QEMU 版本上的兼容
 
 ### 用户态服务
-- [x] `exec::ly_exec_lyx` 真进程装载（独立地址空间 + ring 3，替换内核上下文直跑）
+- [x] `ly_exec_lyx` 真进程装载（独立地址空间 + ring 3，替换内核上下文直跑）
 - [ ] init PID1 真服务管理（当前框架日志）
 - [ ] auth/cgroup/cron/ntp/dbus/pm/udev 正式实现
 - [x] 内核态/用户态地址空间分离（每进程独立页表根 + CR3 切换 + TSS/ring3 + 退出逐帧回收）
