@@ -105,6 +105,8 @@ The system is divided into three layers top to bottom, with clear boundaries:
 - **Kernel Component layer (KC)**: optional kernel components reside in the kernel, each with a private dynamic stack and an independent fault domain. Component enable/disable is decided by persistence policy, **takes effect on the next reboot, and hot-plug is prohibited**; the component fault-handling chain is "capture → disable → restart loader → persist". The base does not stop because of a component defect.
 - **Minimal trusted base (TCB)**: interrupt/exception dispatch, preemptive scheduling, physical/virtual memory management, dual-channel IPC, system call entry, block device abstraction. Its size is deliberately kept at a scale that can be read through manually and formally verified — however large the component code grows, it never enters the base.
 
+> Implementation status (honest statement): the ring 3 process loader is already usable; the window/draw/input call surface for user-mode apps is still being completed, and built-in apps plus the shell are currently still linked into the kernel image. They move out in stages into signed packages bundled in the image or pulled from the server; see "Layering migration progress" in `ARCHITECTURE.md`.
+
 ### 3.3 Essential Differences from the Three Architectures
 
 | Dimension | Monolithic | Microkernel | NT/XNU | **LYSOR** |
