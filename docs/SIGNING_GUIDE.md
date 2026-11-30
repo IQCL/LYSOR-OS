@@ -290,7 +290,8 @@ sign_lyx.py / sign_lyap.py
 - `userinfo` 返回 `is_dev`（bool）、`dev_grade`（`A/B/C/D + 子权限号` 规范串）、`dev_no`（证书编号）；
 - OS 端只认 `is_dev == true` 且 `dev_grade` 能通过驾照解析：两者同时成立才签开发者令牌；
 - `dev_grade` 由后台开发者权限表按类别与子权限号逐项授予，不得用账户 `level` 换算；
-- 非开发者省略 `dev_grade`/`dev_no`；字段缺失或解析失败时按非开发者处理（fail-closed）。
+- `userinfo` 身份字段必须 Ed25519 签名（`sig`/`kid`/`iat`/`exp`/`nonce`），非开发者也签；OS 端验签失败按非开发者处理；
+- 非开发者省略 `dev_grade`/`dev_no`（签名串里按 `-` 计算）；字段缺失、`-` 或解析失败都按非开发者处理（fail-closed）。
 
 ### 9.3 防滥用（参照 OAuth2 安全建议）
 

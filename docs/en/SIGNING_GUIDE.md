@@ -290,7 +290,8 @@ The "unsigned, developers only" branch of the app install gate depends on sessio
 - `userinfo` returns `is_dev` (bool), `dev_grade` (canonical `A/B/C/D + sub-permission` string), and `dev_no` (certificate number);
 - The OS accepts only `is_dev == true` with a `dev_grade` that parses: both are required to issue a developer token;
 - `dev_grade` is granted item by item from the server-side permission table; never derive it from the account `level`;
-- Non-developers omit `dev_grade`/`dev_no`; missing or invalid fields are treated as non-developer (fail-closed).
+- `userinfo` identity fields must be Ed25519-signed (`sig`/`kid`/`iat`/`exp`/`nonce`), including non-developers; verification failure is treated as non-developer;
+- Non-developers omit `dev_grade`/`dev_no` (the canonical string uses `-` for them); missing fields, `-`, or unparsable values are all treated as non-developer (fail-closed).
 
 ### 9.3 Abuse prevention (following the OAuth2 security recommendations)
 
