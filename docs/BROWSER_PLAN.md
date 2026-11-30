@@ -96,7 +96,7 @@
 | M3 | 浏览器窗口 UI（地址栏/标签页） | 标签页切换不闪屏（脏矩形） | ✅ 已实现（Browser 应用：地址栏编辑/回车导航/点击链接/滚动/状态栏） |
 | M4 | CSS 子集 + 图片 + 滚动 | 简单页面完整渲染 | 🔶 部分完成：inline style（color:#RRGGBB + text-align:center/right）+ `<style>body{color:#..}` 全局前景色 + `<img>`→[IMG] 占位 + 滚动已实现；真实图片解码待后续 |
 | M5 | boa 引擎接入（JS 执行） | 页面脚本运行 + 瞬应用 JS 支持 | 🔶 骨架完成：`<script>` 内容收集 + 页面脚本经瞬语言解释器（`ly_shan_run_str`）执行；boa_engine（MIT+Apache-2.0）正式引擎待接入 |
-| M6 | OAuth2 本机代理接线 | 完成一次设备码授权，level 显示 | 🔶 部分：CSP 按 scheme 白名单（ly://=111 / http,https://=001）+ CSP 默认策略已生效；本机代理未实现 |
+| M6 | OAuth2 本机代理接线 | 完成一次设备码授权，账户等级显示 | 🔶 部分：CSP 按 scheme 白名单（ly://=111 / http,https://=001）+ CSP 默认策略已生效；本机代理未实现 |
 | M7 | TLS + 缓存 + 书签 | 正式可用 | 🔶 TLS 客户端已实现（见 M8）；缓存/书签待规划（浏览器导航对 https:// 已返回 TLS 占位页，待浏览器接线 TLS 客户端） |
 | M8 | HTTPS/TLS 客户端 + 证书 | QEMU 内 https:// 页面可用 | ✅ **已实现（内核侧闭环）**：TLS 1.2（ECDHE-RSA-AES128-GCM-SHA256，RSA-SHA256 验签 → PRF 派钥 → GCM 记录 AEAD），冒烟验收 `tls: E2E OK bytes=175` 通过（服务器纯 python 权威实现对拍）。实现：内核 TLS 客户端 + crypto 组件（rsa/sha256/aes）；X.509 证书链验签已含（RSA 验签）；浏览器 https:// 接线待下一步（TLS_HTML 占位页替换） |
 

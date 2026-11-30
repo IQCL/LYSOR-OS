@@ -125,7 +125,7 @@
 |---|---|---|
 | `/api/yggdrasil/oauth2/device_authorization` | POST，`application/x-www-form-urlencoded`，`client_id`、`scope=openid profile` | 200：`device_code`、`user_code`、`verification_uri`、`interval`（秒，默认 5）、`expires_in`（默认 600） |
 | `/api/yggdrasil/oauth2/token` | POST，form：`grant_type=device_code`、`client_id`、`device_code` | 200：`access_token`、`refresh_token`；400：`error` ∈ `authorization_pending` / `slow_down` / `expired_token` / `access_denied` |
-| `/api/yggdrasil/oauth2/userinfo` | GET，`Authorization: Bearer <access_token>` | 200：`username`、`level`（社区等级）、`lux`、`is_dev`（bool）、`dev_grade`（驾照规范串）、`dev_no`（证书编号） |
+| `/api/yggdrasil/oauth2/userinfo` | GET，`Authorization: Bearer <access_token>` | 200：`username`、`level`（账户等级）、`lux`、`is_dev`（bool）、`dev_grade`（驾照规范串）、`dev_no`（证书编号） |
 
 用户在 `https://www.iqcl.cn/oauth/` 输入 `user_code` 完成授权。
 
@@ -133,7 +133,7 @@
 - `expires_in` 固定 600s；`refresh_token` 每次轮换；
 - `client_secret` **永不下发**（OS 只用免注册设备码轨，不走通用 OAuth 授权码轨）；
 - 过渡期明文 HTTP 仅限该路径；TLS 上线后全站强制 HTTPS；
-- 开发者判定只认 `is_dev == true` 且 `dev_grade` 通过驾照解析；`level` 只是社区等级，不得用于判开发者。
+- 开发者判定只认 `is_dev == true` 且 `dev_grade` 通过驾照解析；`level` 只是账户等级（每个账户都有），不得用于判开发者。
 
 ---
 
