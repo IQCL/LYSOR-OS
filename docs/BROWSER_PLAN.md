@@ -85,7 +85,7 @@
 2. 本地显示 user_code + verification_uri（www.iqcl.cn 输入 user_code）；
 3. `GET /oauth2/poll` 轮询 → success → 会话注入（会话启动接口
    已实现设备码/轮询/userinfo）；
-4. 开发者判定生效（`userinfo.level >= 100` → `auth_is_developer()` → Shan IDE Pack 解锁）。
+4. 开发者判定生效（`userinfo.is_dev` + 合法 `dev_grade` → `auth_is_developer()` → Shan IDE Pack 解锁）。
 
 ## 8. 里程碑
 

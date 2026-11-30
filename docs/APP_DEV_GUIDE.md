@@ -129,9 +129,9 @@ install myapp.lyap
 | 结果 | 行为 |
 |------|------|
 | `Valid`（签名有效） | 直接安装 |
-| `Unsigned`（algo=0xFF 无签名） | 风险对话框；**仅开发者会话**（IQCL `level ≥ 100`）可"仍要安装"，非开发者按钮禁用 |
+| `Unsigned`（algo=0xFF 无签名） | 风险对话框；**仅开发者会话**（IQCL `is_dev` + 合法 `dev_grade`）可"仍要安装"，非开发者按钮禁用 |
 | `Bad`（有签名但验签失败） | 直接报错；**任何会话不可绕过**（与 Unsigned 语义严格分离） |
 
 - 已安装注册表 `/etc/apps.conf`：`name|version|path|signed`，开始菜单"已安装"分组渲染；
-- 开发者判定：IQCL 登录会话 `userinfo.level ≥ 100`（设备码流程见 [SYSCALL_API.md](SYSCALL_API.md) 网络节与白皮书 §4.8）；
+- 开发者判定：IQCL 登录会话 `userinfo.is_dev` + 合法 `dev_grade`（设备码流程见 [SYSCALL_API.md](SYSCALL_API.md) 网络节与白皮书 §4.8）；
 - 签名工具与密钥管理：签名在外部服务器完成（`sign_lyx.py` / `sign_lyap.py`），私钥绝不进入内核/仓库——完整操作见 SIGNING_GUIDE.md，公开仓只提供接口契约与格式规范。

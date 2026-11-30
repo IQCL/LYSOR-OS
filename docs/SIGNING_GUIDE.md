@@ -277,7 +277,7 @@ sign_lyx.py / sign_lyap.py
 
 ## 9. IQCL 开发者鉴权配置方案（v0.2 服务器侧）
 
-应用安装签名门的"未签名仅限开发者"分支依赖会话开发者判定（`userinfo.level >= 100`）。以下配置在 IQCL 站点执行（写入 www.iqcl.cn 的 Cloudflare 侧与皮肤站 OAuth 服务）：
+应用安装签名门的"未签名仅限开发者"分支依赖会话开发者判定（`userinfo.is_dev` + 合法 `userinfo.dev_grade`）。以下配置在 IQCL 站点执行（写入 www.iqcl.cn 的 Cloudflare 侧与皮肤站 OAuth 服务）：
 
 ### 9.1 Cloudflare 放行明文 HTTP（过渡）
 
@@ -285,10 +285,12 @@ sign_lyx.py / sign_lyap.py
 - 安全代价如实记录：设备码轮询期间的 `authorization_pending` 响应、token 均以明文传输；仅限该路径放行，其余路径保持 HTTPS；
 - 过渡性质：TLS 实现后（路线图）恢复全站强制 HTTPS。
 
-### 9.2 开发者标记（两案并列，OS 端只认 userinfo.level）
+### 9.2 开发者标记（OAuth 显式字段，OS 端不认 level）
 
-- **方案 A（默认）**：开发者账号 `level` 置 ≥ 100（`LY_DEV_LEVEL` 编译期常量，当前 100）；`userinfo` 返回 `level`，OS 端比较即可；
-- **方案 B（备选）**：维护后台开发者名单，`userinfo` 按名单把 `level` 组装为 ≥ 100 返回；两案 OS 端逻辑不变。
+- `userinfo` 返回 `is_dev`（bool）、`dev_grade`（`A/B/C/D + 子权限号` 规范串）、`dev_no`（证书编号）；
+- OS 端只认 `is_dev == true` 且 `dev_grade` 能通过驾照解析：两者同时成立才签开发者令牌；
+- `dev_grade` 由后台开发者权限表按类别与子权限号逐项授予，不得用社区 `level` 换算；
+- 非开发者省略 `dev_grade`/`dev_no`；字段缺失或解析失败时按非开发者处理（fail-closed）。
 
 ### 9.3 防滥用（参照 OAuth2 安全建议）
 

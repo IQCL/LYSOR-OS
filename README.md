@@ -88,5 +88,5 @@ PVH boot（multiboot2 兼容头）
 
 - **双应用生态**：原生应用（`.lyx`，ring 3 独立地址空间 + 三态验签装载）＋ 瞬应用（`.lyap`，瞬语言解释执行 / Rust 预编译双轨，图形 API 原生直写画布）。系统软件（终端/设置/文件管理器/浏览器/玩机技巧等）全部为 UC 层独立应用，不进入内核基座或 KC。
 - **网络栈**：e1000 驱动 + ARP/IPv4/ICMP/UDP/DNS/TCP/HTTP 客户端 + **TLS 1.2 客户端**（ECDHE-RSA-AES128-GCM-SHA256；RSA-SHA256 验签 → PRF 派钥 → GCM 记录 AEAD）。冒烟验收 `tls: E2E OK bytes=175` 通过（纯 python 参考实现权威对拍）。浏览器 https 接线（证书加载 `/etc/tls/`）为下一步，见 docs/BROWSER_PLAN.md。
-- **IQCL 账号**：桌面登录（本地 / 设备码 OAuth），`userinfo.level>=100` 判开发者；本机 OAuth2 代理接口约定不进公开仓，服务端端点要求见根目录 **SERVER-CONFIG.md**。
+- **IQCL 账号**：桌面登录（本地 / 设备码 OAuth），`userinfo.is_dev` + 合法 `dev_grade` 判开发者；本机 OAuth2 代理接口约定不进公开仓，服务端端点要求见根目录 **SERVER-CONFIG.md**。
 - **玩机技巧瞬应用**：独立预装瞬应用（Ed25519 签 .lyx 进 embed），读 `/etc/apps.conf` + 写入 `/tmp/tips.txt`，退出码 84——既是用户指南又是开发者体验瞬语言能力的示范。

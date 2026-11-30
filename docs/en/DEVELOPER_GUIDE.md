@@ -104,7 +104,7 @@ The built-in Shan IDE (10th tile of the control panel) reuses the existing IDE w
 | 2 Signing params | App id (dev id) + algo (left/right toggle SM2/Ed25519) |
 | 3 Native toolchain | native app (.lyx) build/sign/install guidance; dev id + algo toggled on the same page |
 
-- Packaging gate: `Pack` requires `auth_is_developer()` (userinfo.level>=100);
+- Packaging gate: `Pack` requires `auth_is_developer()` (`userinfo.is_dev` plus a valid `dev_grade`);
 - Native app: `tools/lyx_build_app.ps1` (host build) + server signing → install/package.
 
 ## 4. Verification System (`SIGNING_GUIDE.md`)

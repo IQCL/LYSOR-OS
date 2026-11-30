@@ -32,7 +32,7 @@ LYSOR 的答案是自研**组件化混合内核（Componentized Hybrid Kernel）
 - **双密码栈**：国密三算法（SM2/SM3/SM4，GB/T 32918/32905/32907）优先 + 国际备用轨（Ed25519/SHA-512，RFC 8032），全链路强制验签；
 - **驱动 KC 化（开放端子）**：通用/Intel 显卡、USB、e1000 网卡驱动全部以内核组件形态注册运行，驱动管理器 + 内核导出表构成第三方 .lykc 驱动的唯一调用面，强制验签装载（fail-closed，无旁路）；
 - **网络栈**：e1000 网卡驱动 + 协议栈（ARP/IPv4/ICMP/UDP/DNS/TCP 客户端/HTTP 客户端/**TLS 1.2 客户端**），QEMU user-net 环境联调上电，网关/DNS 自动配置；TLS 端到端冒烟 `tls: E2E OK bytes=175` 已通过；
-- **IQCL 账号登录**：桌面登录屏（本地账户直达 / IQCL 设备码流程），会话持久化免重登，level ≥ 100 判定开发者；
+- **IQCL 账号登录**：桌面登录屏（本地账户直达 / IQCL 设备码流程），会话持久化免重登，`is_dev` + `dev_grade` 判定开发者；
 - **应用安装签名门**：.lyx 装载器三态验签（Valid/Unsigned/Bad），安装向导（签名放行 / 未签名开发者门 / 篡改硬拒），已安装注册表 /etc/apps.conf 与开始菜单"已安装"分组；
 - **.lykc 动态驱动装载**：容器格式 + 强制验签 + 故障域内入口调用 + 驱动注册（示例驱动与 mklykc 打包工具随公开仓发布）；
 - **图形桌面**：窗口管理、任务栏、开始菜单、动画、矢量字体全 UTF-8 中文渲染；
@@ -43,7 +43,7 @@ LYSOR 的答案是自研**组件化混合内核（Componentized Hybrid Kernel）
   （cls/px/rect/line/text 直写 256×192 画布 blit 上屏，无第三方注解库，print
   输出保留）＋ Rust 编译型瞬应用（`bin:` 入口双轨验签装载，允许预编译提速）；
 - **Shan IDE（可登录）**：编辑/语法检查/试运行/打包一体，打包门需开发者会话
-  （userinfo.level≥100），验签参数页（SM2/Ed25519 切换 + dev id），原生应用
+  （`userinfo.is_dev` + 合法 `dev_grade`），验签参数页（SM2/Ed25519 切换 + dev id），原生应用
   工具链页（.lyx 构建→服务器签名→安装）；配套宿主工具链
   tools/sign_lyx.py / sign_lyap.py / shan_pack.py / lyx_build_app.ps1；
 - **原生应用 ring3 装载链**：签名 .lyx 经 ly_exec_lyx 装载，syscall
@@ -235,7 +235,7 @@ v0.2 引入 IQCL 账号登录（设备码 OAuth 轨道），与本地账户（ro
 
 - **登录屏**在桌面启动前呈现：本地账户直达；IQCL 账户进入设备码流程——展示 `user_code` 与 `verification_uri`，按服务端 `interval` 轮询 token，拉取 `userinfo` 完成登录；
 - **会话持久化**：refresh_token 存 `/var/auth/session`（LFS 真盘），重启免重登（30 天有效，轮换保存）；
-- **开发者识别**：`userinfo.level ≥ LY_DEV_LEVEL(100)` 即标记该会话为开发者——安装签名门对"未签名应用"只对开发者会话放行（E 项口径），KC/.lykc 路径无此开关，硬错误；
+- **开发者识别**：`userinfo.is_dev == true` 且 `dev_grade` 通过驾照解析，才标记该会话为开发者——安装签名门对"未签名应用"只对开发者会话放行（E 项口径），KC/.lykc 路径无此开关，硬错误；
 - **过渡性质**：v0.2 联调用明文 HTTP（Cloudflare 对 `/api/yggdrasil/oauth2/*` 放行）；内核 TLS 1.2 客户端已实现（冒烟 E2E 通过），浏览器 https 接线与全站强制 HTTPS 列入下一步；浏览器侧授权仍走 https 不受影响。
 
 ---

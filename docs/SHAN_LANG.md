@@ -144,7 +144,7 @@ pub fn ly_shan_canvas_clear(r: u8, g: u8, b: u8);  // 清画布
 
 1. 打开 **Shan IDE**（控制面板第 10 格）编辑 `main.sl`；
 2. `Tab` 语法检查；`Run` 立即试运行（画布 + print 输出页）；`Save` 存 `/sandbox/<app>/main.sl`；
-3. `Pack`（需开发者登录，`userinfo.level >= 100`）生成未签名 `.lyap` 到 `/apps/`
+3. `Pack`（需开发者登录，`userinfo.is_dev` + 合法 `dev_grade`）生成未签名 `.lyap` 到 `/apps/`
    并登记 `/etc/apps.conf`；
 4. 外部签名服务器执行 `tools/sign_lyap.py <pkg> <out> <priv.pem> <algo>`
    （F10 参数页选择 SM2/Ed25519 与 dev id）；

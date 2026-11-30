@@ -65,7 +65,7 @@
 - 已装应用登记 `/etc/apps.conf`；系统预装原生应用示范：`install_ex_selftest`
   （签名）+ 玩机技巧 `play-tips`（Ed25519 签 `.lyx` 内嵌内核镜像，开机装载，
   冒烟断言 `play-tips PROCESS started` → `exit(0x54)`）。
-- 开发者判级：`auth_is_developer()`（userinfo.level >= 100，见 §4）。
+- 开发者判级：`auth_is_developer()`（`userinfo.is_dev` + 合法 `dev_grade`，见 §4）。
 
 ---
 
@@ -125,7 +125,7 @@
 |---|---|---|
 | `/api/yggdrasil/oauth2/device_authorization` | POST，`application/x-www-form-urlencoded`，`client_id`、`scope=openid profile` | 200：`device_code`、`user_code`、`verification_uri`、`interval`（秒，默认 5）、`expires_in`（默认 600） |
 | `/api/yggdrasil/oauth2/token` | POST，form：`grant_type=device_code`、`client_id`、`device_code` | 200：`access_token`、`refresh_token`；400：`error` ∈ `authorization_pending` / `slow_down` / `expired_token` / `access_denied` |
-| `/api/yggdrasil/oauth2/userinfo` | GET，`Authorization: Bearer <access_token>` | 200：`username`、`level`、`lux`（`level>=100` 判开发者） |
+| `/api/yggdrasil/oauth2/userinfo` | GET，`Authorization: Bearer <access_token>` | 200：`username`、`level`（社区等级）、`lux`、`is_dev`（bool）、`dev_grade`（驾照规范串）、`dev_no`（证书编号） |
 
 用户在 `https://www.iqcl.cn/oauth/` 输入 `user_code` 完成授权。
 
@@ -133,7 +133,7 @@
 - `expires_in` 固定 600s；`refresh_token` 每次轮换；
 - `client_secret` **永不下发**（OS 只用免注册设备码轨，不走通用 OAuth 授权码轨）；
 - 过渡期明文 HTTP 仅限该路径；TLS 上线后全站强制 HTTPS；
-- userinfo 返回 `level` 字段是开发者判定（未签名应用安装门解锁）的唯一依据。
+- 开发者判定只认 `is_dev == true` 且 `dev_grade` 通过驾照解析；`level` 只是社区等级，不得用于判开发者。
 
 ---
 
@@ -231,7 +231,7 @@ frame-ancestors 'none'
 
 - [ ] §1：离线签名服务器就位，开发种子与内核证书公钥一致
 - [ ] §3：软件库服务器搭建，`base_url` 填入系统 `/etc/store.conf` 并替换 §3.2 占位
-- [ ] §4：OAuth2 三端点上线（device_authorization/token/userinfo），level>=100 判开发者
+- [ ] §4：OAuth2 三端点上线（device_authorization/token/userinfo），`is_dev` + `dev_grade` 判开发者
 - [ ] §5：TLS 证书就绪（服务端 + 系统 /etc/tls 浏览器联调），CSP 默认策略生效
   （M8 内核 TLS 客户端 E2E 已通过，见 docs/BROWSER_PLAN.md）
 - [ ] §8：更新静态站/清单接口就位，`.lyupd` 由离线签名机签发；上生产前完成换钥

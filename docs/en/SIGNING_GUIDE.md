@@ -277,7 +277,7 @@ Distribute out.lyx / out.lyap  ──────────→  At load time:
 
 ## 9. IQCL Developer Authentication Configuration (v0.2 server side)
 
-The "unsigned, developers only" branch of the app install gate depends on session developer determination (`userinfo.level >= 100`). The following configuration is performed on the IQCL site (written to the Cloudflare side of `<account-portal-host>` and the skin-site OAuth service):
+The "unsigned, developers only" branch of the app install gate depends on session developer determination (`userinfo.is_dev` plus a valid `userinfo.dev_grade`). The following configuration is performed on the IQCL site (written to the Cloudflare side of `<account-portal-host>` and the skin-site OAuth service):
 
 ### 9.1 Cloudflare allow plaintext HTTP (transition)
 
@@ -285,10 +285,12 @@ The "unsigned, developers only" branch of the app install gate depends on sessio
 - Record the security cost honestly: `authorization_pending` responses during device-code polling and tokens are transmitted in plaintext; plaintext is allowed for this path only, all other paths keep HTTPS;
 - Transitional by nature: once TLS is implemented (see roadmap), restore site-wide forced HTTPS.
 
-### 9.2 Developer flag (two options side by side; the OS side only recognizes userinfo.level)
+### 9.2 Developer flag (explicit OAuth fields; the OS side never trusts level)
 
-- **Option A (default)**: set the developer account `level` to ≥ 100 (`LY_DEV_LEVEL` compile-time constant, currently 100); `userinfo` returns `level`, and the OS side only compares it;
-- **Option B (alternative)**: maintain a backend developer roster; `userinfo` assembles `level` ≥ 100 according to the roster; OS-side logic is unchanged between the two options.
+- `userinfo` returns `is_dev` (bool), `dev_grade` (canonical `A/B/C/D + sub-permission` string), and `dev_no` (certificate number);
+- The OS accepts only `is_dev == true` with a `dev_grade` that parses: both are required to issue a developer token;
+- `dev_grade` is granted item by item from the server-side permission table; never derive it from the community `level`;
+- Non-developers omit `dev_grade`/`dev_no`; missing or invalid fields are treated as non-developer (fail-closed).
 
 ### 9.3 Abuse prevention (following the OAuth2 security recommendations)
 

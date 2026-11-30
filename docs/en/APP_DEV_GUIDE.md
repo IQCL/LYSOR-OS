@@ -137,11 +137,11 @@ App loading uniformly goes through the three-state verification path:
 | Result | Behavior |
 |------|------|
 | `Valid` (signature valid) | Install directly |
-| `Unsigned` (algo=0xFF, no signature) | Risk dialog; **developer session only** (IQCL `level ≥ 100`) may "install anyway"; the button is disabled for non-developers |
+| `Unsigned` (algo=0xFF, no signature) | Risk dialog; **developer session only** (IQCL `is_dev` + valid `dev_grade`) may "install anyway"; the button is disabled for non-developers |
 | `Bad` (signed but verification failed) | Immediate error; **cannot be bypassed in any session** (strictly separated from the Unsigned semantics) |
 
 - Installed registry `/etc/apps.conf`: `name|version|path|signed`, rendered in the Start Menu "Installed" group;
-- Developer determination: IQCL login session `userinfo.level ≥ 100` (device-code flow see the network section of [SYSCALL_API.md](SYSCALL_API.md) and whitepaper §4.8);
+- Developer determination: IQCL login session with `userinfo.is_dev` and a valid `dev_grade` (device-code flow see the network section of [SYSCALL_API.md](SYSCALL_API.md) and whitepaper §4.8);
 - Signing tools and key management: signing is completed on an external server (`sign_lyx.py` / `sign_lyap.py`); private keys never enter the kernel or repository — the full procedure is documented in SIGNING_GUIDE.md, and the public repository provides only the interface contract and format specification.
 
 ## 9. Sandbox and Permission Boundaries

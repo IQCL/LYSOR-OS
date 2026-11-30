@@ -126,7 +126,7 @@ SDK 仅用 `ly_open/ly_read/ly_write/ly_close/ly_exit`，运行时读 `/etc/apps
 | 2 验签参数 | App id（dev id）+ algo（左/右切换 SM2/Ed25519） |
 | 3 原生工具链 | 原生应用（.lyx）构建/签名/安装指引；dev id + algo 同页切换 |
 
-- 打包门：`Pack` 需 `auth_is_developer()`（userinfo.level>=100）；
+- 打包门：`Pack` 需 `auth_is_developer()`（`userinfo.is_dev` + 合法 `dev_grade`）；
 - 原生应用：`tools/lyx_build_app.ps1`（宿主构建）+ 服务器签名 → 安装/打包。
 
 ## 4. 验签体系（`docs/SIGNING_GUIDE.md`）
