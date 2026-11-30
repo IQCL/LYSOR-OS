@@ -192,12 +192,13 @@ frame-ancestors 'none'
 
 - 客户端配置：`/etc/update.conf` → `server=https://update.iqcl.cn`；换服务器地址只改这一行，
   不用重编内核；`channel` / `min_version` 首启自动生成。
-- **形态 A（零后端）**：静态托管 `/stable/lysor-update-<版本>.lyupd`，客户端下载后自己验签、
-  自己决定装不装，服务器连路由都不用写。
-- **形态 B（清单 + 下载，可做灰度/公告）**：`GET /api/update?channel=stable&version=<code>`
-  返回 JSON：`version`、`version_code`、`kind`（0=内核包 / 1=整盘介质）、`size`、整包
-  `sha256`、`url`、`notes`、`mandatory`。客户端只信任包内被签名覆盖的 `version` 和
-  `sha256(payload)`，清单只作指路 + 公告；无新版本返回 204 或不带 `url` 的清单。
+- **形态 A（手动下载）**：静态托管 `/pkg/<name>.lyupd`，手动下载后 `upd verify` 自己验签；
+  系统内自动更新不走这条，固定请求清单端点。
+- **形态 B（清单 + 下载，可做灰度/公告）**：`GET /api/v1/update/manifest?channel=stable&current=<code>`
+  返回定长 JSON：`version`（整数）、`kind`（0=内核包 / 1=整盘介质 / 2=文件补丁）、`size`、整包
+  `sha256`、`url`（必须以 `/` 开头的本站路径）、`notes`、`mandatory`。客户端只信任包内被签名覆盖的
+  `version` 和 `sha256(payload)`，清单只作指路 + 公告；无新版本仍返回 200 且 `version` 等于
+  `current`，**不要用 204**。
 - 签名：离线签名机保存 Ed25519 seed，**不进仓库、不上服务器**；包格式与上生产换钥步骤见
   更新协议文档与签名指南。
 
