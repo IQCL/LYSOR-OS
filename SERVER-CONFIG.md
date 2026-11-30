@@ -132,9 +132,10 @@
 安全要求：
 - `expires_in` 固定 600s；`refresh_token` 每次轮换；
 - `client_secret` **永不下发**（OS 只用免注册设备码轨，不走通用 OAuth 授权码轨）；
-- 过渡期明文 HTTP 仅限该路径；TLS 上线后全站强制 HTTPS；
+- 过渡期明文 HTTP 仅限内网联调；公网必须 443/TLS，否则 bearer 令牌在链路上裸奔，签名救不了；
 - 开发者判定只认 `is_dev == true` 且 `dev_grade` 通过驾照解析；`level` 只是账户等级（每个账户都有），不得用于判开发者。
 - `userinfo` 身份字段必须整体签名：`sig` + `kid` + `iat`/`exp`/`nonce`，Ed25519，域分离 `LYSOR-USERINFO-V1`；缺签名、过期、未知 `kid`、nonce 重放一律按非开发者处理。私钥不出服务器，公钥与 `kid` 按私有仓主索引 §13 登记。
+- 激活与用户证书响应同样必须签名（`ACTIVATION_ROOT`）：客户端当前不校验服务器证书链，不签就能伪造“已激活/已登录”。
 
 ---
 
