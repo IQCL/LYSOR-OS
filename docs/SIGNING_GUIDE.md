@@ -279,11 +279,14 @@ sign_lyx.py / sign_lyap.py
 
 应用安装签名门的"未签名仅限开发者"分支依赖会话开发者判定（`userinfo.is_dev` + 合法 `userinfo.dev_grade`）。以下配置在 IQCL 站点执行（写入 www.iqcl.cn 的 Cloudflare 侧与皮肤站 OAuth 服务）：
 
-### 9.1 Cloudflare 放行明文 HTTP（过渡）
+### 9.1 全站强制 HTTPS（现行）
 
-- `/api/yggdrasil/oauth2/*` 路径**必须关闭 Always Use HTTPS 重定向**，放行明文 HTTP（v0.2 联调期 OS 端网络栈未实现 TLS，走明文过渡）；
-- 安全代价如实记录：设备码轮询期间的 `authorization_pending` 响应、token 均以明文传输；仅限该路径放行，其余路径保持 HTTPS；
-- 过渡性质：TLS 实现后（路线图）恢复全站强制 HTTPS。
+- `/api/yggdrasil/oauth2/*` 与 `api.iqcl.cn` 全部端点只走 443；OS 端 TLS 1.2 客户端已接入，
+  设备码、令牌、刷新、`userinfo` 均固定在 443 发起；
+- 80 端口一律 308 跳转到 443，不存在明文放行路径；历史“关闭 Always Use HTTPS”的过渡配置已撤销；
+- 仍待补强：证书/公钥 pin 尚未落地，当前只校验 TLS 链，不校验对端公钥指纹；
+- 安全边界：响应签名（`uinfo-2026b` / `act-2026b` / `store-2026b` / `devc-2026b`）负责内容真实性，
+  TLS 负责传输机密性，两者不可互相替代。
 
 ### 9.2 开发者标记（OAuth 显式字段，OS 端不认 level）
 
