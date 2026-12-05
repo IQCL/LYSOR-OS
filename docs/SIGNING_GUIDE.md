@@ -275,36 +275,41 @@ sign_lyx.py / sign_lyap.py
 
 ---
 
-## 9. IQCL 开发者鉴权配置方案（v0.2 服务器侧）
+## 9. IQCL 开发者鉴权配置方案（通用 OAuth + 本地证书）
 
-应用安装签名门的"未签名仅限开发者"分支依赖会话开发者判定（`userinfo.is_dev` + 合法 `userinfo.dev_grade`）。以下配置在 IQCL 站点执行（写入 www.iqcl.cn 的 Cloudflare 侧与皮肤站 OAuth 服务）：
+应用安装签名门的“未签名仅限开发者”分支依赖会话开发者判定，而开发者身份现在**只由本地
+`LYSDEV2` 证书**承载（`/lysor/dev/status` / `/lysor/dev/crl` 验签 + 证书 `account` 与 OAuth
+`username` 比对），不再看 `userinfo.is_dev`。以下配置在 IQCL 站点执行。
 
 ### 9.1 全站强制 HTTPS（现行）
 
-- `/api/yggdrasil/oauth2/*` 与 `api.iqcl.cn` 全部端点只走 443；OS 端 TLS 1.2 客户端已接入，
+- 通用 OAuth `api.iqcl.cn/oauth/*` 全部端点只走 443；OS 端 TLS 1.2 客户端已接入，
   设备码、令牌、刷新、`userinfo` 均固定在 443 发起；
 - 80 端口一律 308 跳转到 443，不存在明文放行路径；历史“关闭 Always Use HTTPS”的过渡配置已撤销；
-- 仍待补强：证书/公钥 pin 尚未落地，当前只校验 TLS 链，不校验对端公钥指纹；
-- 安全边界：响应签名（`uinfo-2026b` / `act-2026b` / `store-2026b` / `devc-2026b`）负责内容真实性，
-  TLS 负责传输机密性，两者不可互相替代。
+- 仍待补强：证书/公钥 pin 尚未落地，当前只验证书自身签名，**不验证书链、不验主机名**；
+- 安全边界：响应签名（`act-2026b` / `store-2026b` / `devc-2026b`）负责内容真实性，
+  TLS 负责传输机密性，两者不可互相替代；通用 `userinfo` 不签名，不能作为授权事实。
 
-### 9.2 开发者标记（OAuth 显式字段，OS 端不认 level）
+### 9.2 账户资料与开发者身份分离
 
-- `userinfo` 返回 `is_dev`（bool）、`dev_grade`（`A/B/C/D + 子权限号` 规范串）、`dev_no`（证书编号）；
-- OS 端只认 `is_dev == true` 且 `dev_grade` 能通过驾照解析：两者同时成立才签开发者令牌；
-- `dev_grade` 由后台开发者权限表按类别与子权限号逐项授予，不得用账户 `level` 换算；
-- `userinfo` 身份字段必须 Ed25519 签名（`sig`/`kid`/`iat`/`exp`/`nonce`），非开发者也签；OS 端验签失败按非开发者处理；
-- 非开发者省略 `dev_grade`/`dev_no`（签名串里按 `-` 计算）；字段缺失、`-` 或解析失败都按非开发者处理（fail-closed）。
+- 通用 `userinfo` 只返回 `active` + 按 scope 的 `id` / `username` / `avatar` / `bio` / `lux` / `level`，
+  **不返回** `is_dev` / `dev_grade` / `dev_no`，也没有 `sig` / `kid`；
+- `level` 只是账户等级（每个账户都有），不得用于判开发者；
+- 开发者等级只存在于 `LYSDEV2` 证书的 `grade`（`A/B/C/D + 子权限号` 规范串），由后台开发者权限表逐项授予；
+- 证书缺失、验签失败、CRL 吊销、`account` 与当前 OAuth `username` 不一致，一律按非开发者处理（fail-closed）；
+- 在线签发证书成功后，客户端立即把当前会话升级为开发者，无需重启。
 
-### 9.3 防滥用（参照 OAuth2 安全建议）
+### 9.3 防滥用（通用 OAuth 安全建议）
 
 - 设备码 10 分钟时效（`expires_in` 收紧为 600s）；
-- 会话可在皮肤站后台吊销（吊销后 OS 端下次轮询得 `access_denied`，清除本地会话回登录屏）；
-- `refresh_token` 轮换：每次刷新签发新 token，旧 token 立即失效。
+- 会话可在控制台吊销（吊销后 OS 端下次刷新得 `invalid_grant`，清除本地会话回登录屏）；
+- `refresh_token` 轮换：每次刷新签发新 token，旧 token 立即失效；
+- 默认限流 30 次/分钟/应用，超限 `429 rate_limit_exceeded`。
 
 ### 9.4 红线
 
-- `client_secret` **永不下发**：OS 端只用免注册设备码轨，不走通用 OAuth 授权码轨；
+- `client_secret` **永不生成、不保存、不下发**：OS 端是 public 客户端，只走设备码流；
+  public 客户端携带 secret 会被 `401 invalid_client` 拒绝；
 - OS 端不存任何服务端私钥，签名/密钥管理全部留在签名服务器（§7 红线不变）。
 
 ---

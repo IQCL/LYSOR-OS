@@ -13,7 +13,7 @@
 |---|---|---|---|
 | 应用商店服务端 | `/etc/store.conf` → `base_url=` | 未配置（显示"软件库未配置"） | 见 §3 |
 | 软件库下载源 | 同 `base_url`（/repo/ 路径约定） | 占位 | 见 §3.2 |
-| OAuth2 设备码授权服务 | `www.iqcl.cn`（直连 `/api/yggdrasil/oauth2/*`） | 约定已留、服务端待建 | 见 §4 |
+| OAuth 设备码授权服务 | `api.iqcl.cn`（通用 OAuth `/oauth/*`）+ 构建期 `LYSOR_OAUTH_CLIENT_ID` 的 `app_...` | 客户端已实现、应用待注册 | 见 §4 |
 | 系统更新服务器 | `/etc/update.conf` → `server=` | 协议已定、静态站待搭 | 见 §8 |
 | 危险操作上报 | GitHub Issues（token 仅环境变量） | 主机侧脚本就绪；内核直连待 TLS | 见 §9 |
 | 浏览器 TLS 证书 | `/etc/tls/`（M8 内核 TLS 客户端已闭环；证书加载待浏览器联调） | 已实现 | 见 §5 |
@@ -65,7 +65,7 @@
 - 已装应用登记 `/etc/apps.conf`；系统预装原生应用示范：`install_ex_selftest`
   （签名）+ 玩机技巧 `play-tips`（Ed25519 签 `.lyx` 内嵌内核镜像，开机装载，
   冒烟断言 `play-tips PROCESS started` → `exit(0x54)`）。
-- 开发者判级：`auth_is_developer()`（`userinfo.is_dev` + 合法 `dev_grade`，见 §4）。
+- 开发者判级：`auth_is_developer()`（本地 `LYSDEV2` 证书验签 + 账户匹配，见 §4；不再看 `userinfo.is_dev`）。
 
 ---
 
@@ -114,28 +114,52 @@
 
 ---
 
-## 4. OAuth2 设备码授权服务（www.iqcl.cn 服务端，待你实现）
+## 4. OAuth 设备码授权服务（api.iqcl.cn 通用 OAuth，待你注册应用）
 
-系统内已有：设备码/轮询/userinfo 会话（内核内建）。客户端固定
-`client_id=lysor-os/0.2.0`，host 固定 `www.iqcl.cn`，走免注册设备码轨。
+系统内已有：设备码/轮询/userinfo 会话（内核内建）。LYSOR OS 是独立项目，只走**通用
+OAuth**（`/oauth/*`），不使用皮肤站游戏会话 OAuth。客户端是 **public 客户端**：
+不生成、不保存、不发送 `client_secret`。
 
-**服务端要实现 3 个端点**（与内核约定对齐）：
+客户端 AppID 必须是从控制台注册得到的 `app_...`，读取优先级：
+
+1. 构建时环境变量 `LYSOR_OAUTH_CLIENT_ID=app_...`（编译进镜像，唯一权威）
+2. `/etc/oauth.conf`：`client_id=app_...`（仅在镜像未内置时兜底；内置值存在时盘上文件被忽略）
+3. 两者都没有 → 登录 fail-closed，登录屏提示“OAuth 应用未配置”。
+
+内置优先是刻意的：`/etc/oauth.conf` 可写，把 AppID 降成兜底后，替换盘上文件无法改变客户端身份。
+
+**应用注册参数**（在 `https://www.iqcl.cn/api-center/console/#/oauth` 注册）：
+
+| 项 | 值 |
+|---|---|
+| 应用名 | `LYSOR OS` |
+| 类型 | public（公共客户端） |
+| 授权方式 | 设备码流（RFC 8628） |
+| 回调地址 | 不需要 |
+| PKCE | 不需要（仅授权码流使用） |
+| scope | `basic:id`、`basic:username`、`basic:level` |
+| 需要回传 | `app_...` AppID（**不是** secret） |
+
+**服务端端点**：
 
 | 端点 | 方法 / 入参 | 返回 |
 |---|---|---|
-| `/api/yggdrasil/oauth2/device_authorization` | POST，`application/x-www-form-urlencoded`，`client_id`、`scope=openid profile` | 200：`device_code`、`user_code`、`verification_uri`、`interval`（秒，默认 5）、`expires_in`（默认 600） |
-| `/api/yggdrasil/oauth2/token` | POST，form：`grant_type=device_code`、`client_id`、`device_code` | 200：`access_token`、`refresh_token`；400：`error` ∈ `authorization_pending` / `slow_down` / `expired_token` / `access_denied` |
-| `/api/yggdrasil/oauth2/userinfo` | GET，`Authorization: Bearer <access_token>` | 200：`username`、`level`（账户等级）、`lux`、`is_dev`（bool）、`dev_grade`（驾照规范串）、`dev_no`（证书编号） |
+| `https://api.iqcl.cn/oauth/device` | POST JSON：`{"clientId":"app_...","scope":"basic:id basic:username basic:level"}` | 200：`device_code`、`user_code`、`verification_uri`、`verification_uri_complete`、`interval`（5）、`expires_in`（600） |
+| `https://api.iqcl.cn/oauth/token` | POST form：`grant_type=device_code`、`client_id`、`device_code`（无 secret） | 200：`access_token`、`token_type=Bearer`、`expires_in`、`refresh_token`、`scope`；400：`authorization_pending` / `slow_down` / `expired_token` / `access_denied` / `invalid_grant` |
+| `https://api.iqcl.cn/oauth/token` | POST form：`grant_type=refresh_token`、`client_id`、`refresh_token`（无 secret） | 同上；旧 refresh 轮换作废 |
+| `https://api.iqcl.cn/oauth/userinfo` | GET，`Authorization: Bearer <access_token>` | 200：`{active:true}` + `id`、`username`、`level`（账户等级）、`lux` |
 
-用户在 `https://www.iqcl.cn/oauth/` 输入 `user_code` 完成授权。`verification_uri` 必须固定为该地址，服务端不得下发其他域名；客户端未做对端认证时，`device_authorization` 响应可被替换成钓鱼页或攻击者会话，属于高危。
+用户在 `https://www.iqcl.cn/oauth/` 输入 `user_code` 完成授权。`verification_uri` 必须以 `https://www.iqcl.cn/oauth/` 开头（可带 query），否则客户端 fail-closed；未做对端认证时，设备码响应可被替换成钓鱼页或攻击者会话，属于高危。
 
 安全要求：
-- `expires_in` 固定 600s；`refresh_token` 每次轮换；
-- `client_secret` **永不下发**（OS 只用免注册设备码轨，不走通用 OAuth 授权码轨）；
-- 过渡期明文 HTTP 仅限内网联调；公网必须 443 + 对端认证（pin 证书/公钥或 CA 链），否则 bearer 令牌在链路上裸奔，签名救不了；
-- 开发者判定只认 `is_dev == true` 且 `dev_grade` 通过驾照解析；`level` 只是账户等级（每个账户都有），不得用于判开发者。
-- `userinfo` 身份字段必须整体签名：`sig` + `kid` + `iat`/`exp`/`nonce`，Ed25519，域分离 `LYSOR-USERINFO-V1`；缺签名、过期、未知 `kid`、nonce 重放一律按非开发者处理。私钥不出服务器，公钥与 `kid` 按私有仓主索引 §13 登记。
-- 激活与用户证书响应同样必须签名（`ACTIVATION_ROOT`）：客户端当前不校验服务器证书链，不签就能伪造“已激活/已登录”。
+- `expires_in` 固定 600s；access 24h、refresh 30d，每次刷新轮换；
+- `client_secret` **永不下发**；public 客户端携带 secret 会 `401 invalid_client`，`client_credentials` 会 `400 unauthorized_client`；
+- `/oauth/device` 只认 JSON `clientId`；表单 `client_id` 因服务端先 `request.json()` 读体会 400“缺少 client_id”；
+- 默认限流 30 次/分钟/应用，超限 `429 rate_limit_exceeded`；
+- 公网必须 443 + 对端认证（pin 证书/公钥或 CA 链），否则 bearer 令牌在链路上裸奔，签名救不了；
+- 通用 `userinfo` **不签名**，也没有 `is_dev` / `dev_grade` / `dev_no`，只作展示；开发者身份只认本地 `LYSDEV2` 证书 + `/lysor/dev/status` / `/lysor/dev/crl` 验签，登录时用证书里的 `account` 与 OAuth `username` 比对；
+- `level` 只是账户等级（每个账户都有），不得用于判开发者。
+- 激活与用户证书响应必须签名（`ACTIVATION_ROOT`）：客户端当前不校验服务器证书链，不签就能伪造“已激活/已登录”。
 - 商店目录的每个 JSON（`top.json` / `catalog/*.json` / `metadata/*.json`）必须带同名 `.sig`（64B Ed25519，`STORE_SIG`），条目 `digest` 绑定包 SHA-256；只验包签名不验目录，会把 A 应用替换成 B 的合法签名包。
 
 ---
@@ -154,8 +178,8 @@
   openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 365 \
     -subj "/CN=iqcl.cn" -addext "subjectAltName=DNS:iqcl.cn,DNS:www.iqcl.cn"
   ```
-- 系统侧已做：CSP 默认策略（§7）+ TLS 客户端验链（RSA 证书链 + 签名校验）+ 记录层
-  AEAD；**不做**完整 Chrome 级 CA 体系（QEMU 可用即可）。
+- 系统侧已做：CSP 默认策略（§7）+ TLS 记录层 AEAD + 证书自身 RSA-SHA256 签名校验；
+  **未做**证书链、主机名校验与 pin（`verify_cert_signature` 只验证书自签，不等于对端可信）。
 - 下一步（浏览器子系统，见内部接口设计记录）：webview + 类 Chrome 浏览器；
   本机 OAuth2 代理的内部约定不对外公开。
 
@@ -235,7 +259,9 @@ frame-ancestors 'none'
 
 - [ ] §1：离线签名服务器就位，开发种子与内核证书公钥一致
 - [ ] §3：软件库服务器搭建，`base_url` 填入系统 `/etc/store.conf` 并替换 §3.2 占位
-- [ ] §4：OAuth2 三端点上线（device_authorization/token/userinfo），`is_dev` + `dev_grade` 判开发者
+- [ ] §4：注册 `public` 应用拿到 `app_...`，以构建变量 `LYSOR_OAUTH_CLIENT_ID` 注入镜像
+      （`/etc/oauth.conf` 只作兜底）；通用 OAuth
+      `/oauth/device`、`/oauth/token`（无 secret）、`/oauth/userinfo` 联通；开发者由本地 `LYSDEV2` 证书判定
 - [ ] §5：TLS 证书就绪（服务端 + 系统 /etc/tls 浏览器联调），CSP 默认策略生效
   （M8 内核 TLS 客户端 E2E 已通过，见 docs/BROWSER_PLAN.md）
 - [ ] §8：更新静态站/清单接口就位，`.lyupd` 由离线签名机签发；上生产前完成换钥
